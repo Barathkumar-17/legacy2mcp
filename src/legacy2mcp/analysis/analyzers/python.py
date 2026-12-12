@@ -464,6 +464,7 @@ class PythonAnalyzer:
         result.frameworks |= self._frameworks(imports)
 
         prefixes = self._router_prefixes(tree, imports)
+        groups = self._cli_group_paths(tree, imports)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
@@ -491,7 +492,7 @@ class PythonAnalyzer:
                     method_branches=sorted(visitor.branches, key=lambda b: (b.start, b.method)),
                 )
             )
-            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes))
+            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes, groups))
 
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -559,6 +560,75 @@ class PythonAnalyzer:
         return prefixes
 
     @staticmethod
+    def _cli_group_paths(tree: ast.Module, imports: _Imports) -> dict[str, list[str]]:
+        """Command path of each click group / typer app defined in this file:
+        `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
+        their parent, while `@click.group()` and an un-added `typer.Typer()`
+        are the program itself. A group without a literal name, or one whose
+        parent is defined elsewhere, is left out, so its commands keep `cli <name>`."""
+        if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
+            return {}
+        unknown = object()  # a parent or name we can't resolve
+        parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
+        typers: dict[str, object] = {}  # typer.Typer() variable -> its literal name, None, or unknown
+
+        def literal(node: ast.AST | None) -> object:
+            return None if node is None else _str_const(node) or unknown
+
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in node.decorator_list:
+                    call = dec if isinstance(dec, ast.Call) else None
+                    raw = dotted(call.func if call else dec) or ""
+                    if imports.qualify(raw).split(".")[-1] != "group":
+                        continue
+                    receiver = raw.rpartition(".")[0]
+                    if not receiver or imports.qualify(receiver) == "click":
+                        parents.setdefault(node.name, []).append((None, None))
+                        continue
+                    pos = call.args[0] if call and call.args else None
+                    kw = next((k.value for k in call.keywords if k.arg == "name"), None) if call else None
+                    name = literal(pos if pos is not None else kw)
+                    if name is None:  # click's own rule for a name taken from the function
+                        left, sep, suffix = node.name.lower().replace("_", "-").rpartition("-")
+                        name = left if sep and suffix in {"command", "cmd", "group", "grp"} else f"{left}{sep}{suffix}"
+                    parents.setdefault(node.name, []).append((receiver, name))
+            elif (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                  and isinstance(node.value, ast.Call)
+                  and imports.qualify(dotted(node.value.func) or "") in {"typer.Typer", "typer.main.Typer"}):
+                typers[node.targets[0].id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_typer"
+                    and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in typers):
+                kw = next((k for k in node.keywords if k.arg == "name"), None)
+                name = literal(kw.value) if kw else typers[node.args[0].id]
+                parents.setdefault(node.args[0].id, []).append((dotted(node.func.value) or unknown, unknown if name is None else name))
+        for var in typers:
+            parents.setdefault(var, [(None, None)])
+
+        paths: dict[str, list[str]] = {}
+
+        def resolve(var: str, seen: frozenset[str]) -> list[str] | None:
+            links = parents.get(var)
+            if var in paths or var in seen or not links or len(set(links)) > 1:
+                return paths.get(var)
+            parent, name = links[0]
+            if parent is None:
+                path: list[str] | None = []
+            elif not isinstance(parent, str) or not isinstance(name, str):
+                path = None
+            else:
+                base = resolve(parent, seen | {var})
+                path = None if base is None else [*base, name]
+            if path is not None:
+                paths[var] = path
+            return path
+
+        for var in parents:
+            resolve(var, frozenset())
+        return paths
+
+    @staticmethod
     def _include_router_mounts(tree: ast.Module, rel: str, imports: _Imports, own: dict[str, str]) -> list[Mount]:
         """FastAPI `app.include_router(router, prefix="/v1")` becomes a mount on the
         module that defines the router, limited to that router's routes. The
@@ -607,7 +677,7 @@ class PythonAnalyzer:
                 return [m.upper() for m in (_str_const(e) for e in kw.value.elts) if m] or [default]
         return [default]
 
-    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes) -> list[EntryPoint]:
+    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, groups) -> list[EntryPoint]:
         eps: list[EntryPoint] = []
         handler = f"{rel}::{qualname}"
         params = _params(func)
@@ -646,7 +716,7 @@ class PythonAnalyzer:
                 cmd = _str_const(pos) or _str_const(kw) or func.name.replace("_", "-")
                 eps.append(
                     EntryPoint(kind="cli_command", framework=fw, handler=handler, file=rel, line=func.lineno,
-                               name=f"cli {cmd}", params=params)
+                               name=" ".join(["cli", *groups.get(receiver, []), cmd]), params=params)
                 )
                 continue
 

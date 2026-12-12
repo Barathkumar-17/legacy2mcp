@@ -238,6 +238,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   selections after re-running `analyze`.
 
 ### Fixed
+- **`analyze` names click and typer commands with their group** (#184):
+  a command on `@cli.group("apps")` is now reported as `cli apps list`
+  instead of `cli list`, nested groups add every level
+  (`cli hosting apps list`), and typer sub-apps added with
+  `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
+  same. Commands on two groups no longer share a name or need a `-2` flow
+  id. Groups attached from another file, or without a literal name, keep
+  today's `cli <name>`. Flow ids for grouped commands change; re-export
+  selections after re-running `analyze`.
 - **REST path parameters stay in their segment** (#203): values are
   percent-encoded, and empty, `.` or `..` values are rejected with an
   `AdapterError`.

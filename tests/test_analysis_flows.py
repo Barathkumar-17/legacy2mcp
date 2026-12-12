@@ -340,3 +340,34 @@ def test_argparse_params_survive_handler_resolution(tmp_path):
     (tmp_path / "commands.py").write_text("def export(args): ...\n")
     (ep,) = run_analysis(tmp_path).entry_points
     assert (ep.handler, [p.name for p in ep.params]) == ("commands.py::export", ["path"])
+
+
+def test_commands_on_different_groups_get_their_own_flow_ids(tmp_path):
+    (tmp_path / "cli.py").write_text(textwrap.dedent("""
+        import click
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps_cli():
+            pass
+
+        @cli.group("secrets")
+        def secrets_cli():
+            pass
+
+        @apps_cli.command(name="list")
+        def list_apps():
+            pass
+
+        @secrets_cli.command(name="list")
+        def list_secrets():
+            pass
+    """))
+    a = run_analysis(tmp_path)
+    assert sorted((f.id, f.name) for f in a.flows) == [
+        ("cli-apps-list", "cli apps list"),
+        ("cli-secrets-list", "cli secrets list"),
+    ]

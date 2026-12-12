@@ -646,3 +646,167 @@ def test_template_string_sql_classification():
         ("db", "write", "orders"),
         ("db", "read", "users"),
     ]
+
+
+def test_click_commands_get_their_group_path():
+    result = _analyze("cli.py", """
+        import click
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps_cli():
+            pass
+
+        @cli.group(name="secrets")
+        def secrets_cli():
+            pass
+
+        @cli.group()
+        def hosting():
+            pass
+
+        @hosting.group("apps")
+        def hosting_apps():
+            pass
+
+        @apps_cli.command(name="list")
+        def list_apps():
+            pass
+
+        @secrets_cli.command("list")
+        def list_secrets():
+            pass
+
+        @hosting_apps.command(name="list")
+        def list_hosted_apps():
+            pass
+
+        @hosting.command()
+        def status():
+            pass
+
+        @cli.command()
+        def sync_all():
+            pass
+    """)
+    assert sorted((e.name, e.handler) for e in result.entry_points) == [
+        ("cli apps list", "cli.py::list_apps"),
+        ("cli hosting apps list", "cli.py::list_hosted_apps"),
+        ("cli hosting status", "cli.py::status"),
+        ("cli secrets list", "cli.py::list_secrets"),
+        ("cli sync-all", "cli.py::sync_all"),
+    ]
+
+
+def test_typer_commands_get_their_sub_app_name():
+    result = _analyze("cli.py", """
+        import typer
+
+        app = typer.Typer()
+        users = typer.Typer()
+        teams = typer.Typer(name="teams")
+        admin = typer.Typer(name="ignored")
+        app.add_typer(users, name="users")
+        app.add_typer(teams)
+        teams.add_typer(admin, name="admin")
+
+        @users.command("list")
+        def list_users():
+            pass
+
+        @teams.command(name="list")
+        def list_teams():
+            pass
+
+        @admin.command()
+        def purge():
+            pass
+
+        @app.command()
+        def version():
+            pass
+    """)
+    assert sorted((e.name, e.framework) for e in result.entry_points) == [
+        ("cli teams admin purge", "typer"),
+        ("cli teams list", "typer"),
+        ("cli users list", "typer"),
+        ("cli version", "typer"),
+    ]
+
+
+def test_cli_groups_without_a_literal_name_stay_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+        from .main import root
+
+        GROUP = "apps"
+        app = typer.Typer()
+        plain = typer.Typer()
+        dynamic = typer.Typer()
+        app.add_typer(plain)
+        app.add_typer(dynamic, name=GROUP)
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group(GROUP)
+        def named_by_variable():
+            pass
+
+        @root.group("apps")
+        def attached_elsewhere():
+            pass
+
+        @named_by_variable.command()
+        def a():
+            pass
+
+        @attached_elsewhere.command()
+        def b():
+            pass
+
+        @root.command()
+        def c():
+            pass
+
+        @plain.command()
+        def d():
+            pass
+
+        @dynamic.command()
+        def e():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli a", "cli b", "cli c", "cli d", "cli e"]
+
+
+def test_click_group_named_after_its_function_follows_click():
+    result = _analyze("cli.py", """
+        import click as c
+
+        @c.group()
+        def cli():
+            pass
+
+        @cli.group
+        def Data_Group():
+            pass
+
+        @cli.group()
+        def user_admin_cli():
+            pass
+
+        @Data_Group.command("export")
+        def export_rows():
+            pass
+
+        @user_admin_cli.command("add")
+        def add_user():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli data export", "cli user-admin-cli add"]

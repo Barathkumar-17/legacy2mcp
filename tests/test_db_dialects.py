@@ -1085,7 +1085,7 @@ def test_teradata_maps_catalog_rows_to_column_info():
     sql, params = conn.cur.calls[0]
     assert "DBC.ColumnsVX" in sql and "DBC.IndicesVX" in sql
     assert "ORDER BY c.ColumnId" in sql
-    assert params == ("P", "SALES", "ORDERS")
+    assert params == ("P", "Q", "SALES", "ORDERS")
     assert [(c.name, c.sql_type, c.nullable, c.has_default, c.primary_key) for c in columns] == [
         ("ID", "BIGINT", False, True, True),
         ("STATUS", "VARCHAR", False, True, False),
@@ -1125,17 +1125,33 @@ def test_teradata_trims_padded_type_codes_and_names_in_the_catalog_query():
 
     sql, params = conn.cur.calls[0]
     assert "TRIM(c.ColumnType)" in sql and "TRIM(c.ColumnName)" in sql
-    assert params == ("P", None, "ORDERS")
+    assert params == ("P", "Q", None, "ORDERS")
 
 
-def test_teradata_primary_key_comes_from_the_primary_index_type():
+def test_teradata_primary_key_comes_from_either_primary_index_type():
+    # 'P' is the nonpartitioned primary index and 'Q' the partitioned one
+    # (PPI): both mark key columns, so partitioned tables still get them.
     conn = FakeProcConnection([])
 
     TeradataDialect().introspect_columns(conn, "ORDERS", "SALES")
 
     sql, params = conn.cur.calls[0]
-    assert "i.IndexType = ?" in sql
-    assert params[0] == TeradataDialect.primary_key_index_type == "P"
+    assert "i.IndexType IN (?, ?)" in sql
+    assert params[:2] == TeradataDialect.primary_key_index_types == ("P", "Q")
+
+
+def test_teradata_marks_a_partitioned_tables_primary_index_columns_as_key():
+    # On a PPI table the catalog query matches IndexType 'Q', so its primary
+    # index columns come back flagged and map to primary_key=True.
+    conn = FakeProcConnection(
+        [("SALE_ID", "I8", "N", None, None, 1), ("SALE_DATE", "DA", "N", None, None, 0)]
+    )
+
+    sale_id, sale_date = TeradataDialect().introspect_columns(conn, "DAILY_SALES", "SALES")
+
+    assert "Q" in conn.cur.calls[0][1]
+    assert sale_id.primary_key is True
+    assert sale_date.primary_key is False
 
 
 def test_teradata_groups_procedure_rows_and_defaults_to_the_current_database():

@@ -240,7 +240,8 @@ dialect slice; connecting to those platforms commonly also requires a Db2 Connec
 Leave `schema` unset to use the session's current `DATABASE`. Tables, columns and stored
 procedures are read from the `DBC.TablesVX`, `DBC.ColumnsVX` and `DBC.IndicesVX` views. Base
 tables include tables with no primary index (NoPI). For now a column is marked as a primary
-key when it is part of the table's primary index, which on Teradata is not always unique.
+key when it is part of the table's primary index, partitioned (PPI) or not, which on
+Teradata is not always unique.
 `DBC.ColumnsVX` has no type for a view's columns, so a view listed under `tables:` gets
 plain string schemas. `discover --stored-procs` reads Teradata's SQL and external stored
 procedures and their parameters (external procedures have not been tested against a live

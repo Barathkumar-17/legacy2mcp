@@ -64,8 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Teradata database dialect** (#90): the database adapter can connect
   through the optional `teradatasql` driver, introspect tables (including
   NoPI tables), columns and SQL and external stored procedures from the `DBC`
-  views (primary keys from the primary index for now), and bind named query
-  values positionally. Catalog reads use the access-restricted `VX` views.
+  views (primary keys from the primary index, partitioned or not, for now),
+  and bind named query values positionally. Catalog reads use the
+  access-restricted `VX` views.
   External procedures are untested against a live system. `max_rows` is
   applied after rows are fetched, so the docs and the example config advise
   a low cap (50) on large tables. DSNs remain environment-only, and the core

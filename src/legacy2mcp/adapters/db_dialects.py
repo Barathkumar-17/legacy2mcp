@@ -697,9 +697,10 @@ class TeradataDialect(DbDialect):
 
     name = "teradata"
 
-    # DBC.IndicesVX.IndexType for the index whose columns count as the
-    # primary key: 'P' is the (nonpartitioned) primary index.
-    primary_key_index_type = "P"
+    # DBC.IndicesVX.IndexType for the indexes whose columns count as the
+    # primary key: 'P' is the nonpartitioned primary index and 'Q' the
+    # partitioned one (PPI), so partitioned tables still get key columns.
+    primary_key_index_types = ("P", "Q")
 
     def connect(self, dsn: str, timeout_seconds: float) -> Any:
         import teradatasql
@@ -718,12 +719,13 @@ class TeradataDialect(DbDialect):
         return [r[0] for r in cur.fetchall()]
 
     def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        index_types = ", ".join("?" for _ in self.primary_key_index_types)
         sql = (
             "SELECT TRIM(c.ColumnName), TRIM(c.ColumnType), c.Nullable, c.DefaultValue, c.IdColType, "
             "CASE WHEN EXISTS ("
             "  SELECT 1 FROM DBC.IndicesVX i "
             "  WHERE i.DatabaseName = c.DatabaseName AND i.TableName = c.TableName "
-            "    AND i.ColumnName = c.ColumnName AND i.IndexType = ?"
+            f"    AND i.ColumnName = c.ColumnName AND i.IndexType IN ({index_types})"
             ") THEN 1 ELSE 0 END "
             "FROM DBC.ColumnsVX c "
             "WHERE c.DatabaseName = COALESCE(CAST(? AS VARCHAR(128)), DATABASE) "
@@ -731,7 +733,7 @@ class TeradataDialect(DbDialect):
             "ORDER BY c.ColumnId"
         )
         cur = conn.cursor()
-        cur.execute(sql, (self.primary_key_index_type, db_schema, table))
+        cur.execute(sql, (*self.primary_key_index_types, db_schema, table))
         return [
             ColumnInfo(
                 name=name,

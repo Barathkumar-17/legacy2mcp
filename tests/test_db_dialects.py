@@ -1237,3 +1237,67 @@ def test_teradata_driver_is_imported_only_when_connect_is_called(monkeypatch):
     assert isinstance(dialect, TeradataDialect)
     with pytest.raises(ImportError):
         dialect.connect('{"host": "td.internal"}', 5)
+
+
+_SELECT = 'SELECT "id" FROM "orders" WHERE "status" = :status'
+
+
+@pytest.mark.parametrize(
+    ("dialect", "expected"),
+    [
+        ("postgres", _SELECT + " LIMIT 5"),
+        ("mysql", _SELECT + " LIMIT 5"),
+        ("sqlite", _SELECT + " LIMIT 5"),
+        ("db2", _SELECT + " FETCH FIRST 5 ROWS ONLY"),
+        ("mssql", 'SELECT TOP (5) "id" FROM "orders" WHERE "status" = :status'),
+        ("access", 'SELECT TOP 5 "id" FROM "orders" WHERE "status" = :status'),
+        ("teradata", 'SELECT TOP 5 "id" FROM "orders" WHERE "status" = :status'),
+        ("sqlanywhere", 'SELECT TOP 5 "id" FROM "orders" WHERE "status" = :status'),
+        ("firebird", 'SELECT FIRST 5 "id" FROM "orders" WHERE "status" = :status'),
+        ("openedge", 'SELECT TOP 5 "id" FROM "orders" WHERE "status" = :status'),
+    ],
+)
+def test_limit_select_writes_the_row_limit_in_each_dialects_syntax(dialect, expected):
+    assert build_dialect(dialect).limit_select(_SELECT, 5) == expected
+
+
+def test_limit_select_default_leaves_the_sql_unchanged():
+    assert build_dialect("oracle").limit_select(_SELECT, 5) == _SELECT
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "mssql", "db2", "firebird"])
+@pytest.mark.parametrize("row_limit", [0, -1, True, 2.0, "5", "5; DROP TABLE orders"])
+def test_limit_select_refuses_anything_but_a_positive_int(dialect, row_limit):
+    with pytest.raises(ValueError, match="Row limit"):
+        build_dialect(dialect).limit_select(_SELECT, row_limit)
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "mssql"])
+@pytest.mark.parametrize(
+    "sql", ["WITH x AS (SELECT 1) SELECT * FROM x", "select \"id\" FROM \"orders\"", "  SELECT \"id\" FROM \"orders\""]
+)
+def test_limit_select_refuses_a_statement_that_is_not_a_plain_select(dialect, sql):
+    with pytest.raises(ValueError, match="SELECT"):
+        build_dialect(dialect).limit_select(sql, 5)
+
+
+@pytest.mark.parametrize("dialect", ["mssql", "access", "teradata", "sqlanywhere", "firebird", "openedge"])
+@pytest.mark.parametrize("sql", ['SELECT DISTINCT "id" FROM "orders"', 'SELECT ALL "id" FROM "orders"'])
+def test_prefix_limits_refuse_distinct_and_all_rather_than_guess_the_order(dialect, sql):
+    with pytest.raises(ValueError, match="DISTINCT"):
+        build_dialect(dialect).limit_select(sql, 5)
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "db2"])
+def test_suffix_limits_go_after_an_order_by(dialect):
+    sql = 'SELECT "id" FROM "orders" ORDER BY "id"'
+    assert build_dialect(dialect).limit_select(sql, 5).startswith(sql + " ")
+
+
+def test_sqlserver_sends_the_limit_in_the_sql_and_still_binds_the_filters():
+    conn = FakeConnection()
+    dialect = SqlServerDialect()
+    dialect.execute_named(conn, dialect.limit_select(_SELECT, 5), {"status": "open"})
+    sql, params = conn.cur.calls[0]
+    assert sql == 'SELECT TOP (5) "id" FROM "orders" WHERE "status" = ?'
+    assert list(params) == ["open"]

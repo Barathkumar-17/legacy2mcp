@@ -166,6 +166,36 @@ class ProcedureLookupError(Exception):
     the catalog, it's overloaded, or it has an unnamed parameter."""
 
 
+def _checked_row_limit(row_limit: int) -> int:
+    """The row limit is written into the SQL text, not bound, so it must be
+    a real positive int (bool is an int subclass and is refused too)."""
+    if isinstance(row_limit, bool) or not isinstance(row_limit, int) or row_limit < 1:
+        raise ValueError(f"Row limit must be a positive integer, got {row_limit!r}.")
+    return row_limit
+
+
+def _select_with_prefix(sql: str, template: str, row_limit: int) -> str:
+    """``SELECT <template> ...`` with ``{n}`` in `template` replaced by the
+    limit: TOP n (Access, Teradata, SQL Anywhere, OpenEdge), TOP (n)
+    (SQL Server) or FIRST n (Firebird). The adapter never writes DISTINCT
+    or ALL, and the limit goes before them on some databases and after
+    them on others, so a statement that has one is refused rather than
+    guessed at."""
+    if not sql.startswith("SELECT "):
+        raise ValueError("Expected a statement starting with 'SELECT '.")
+    rest = sql[len("SELECT ") :]
+    if rest.upper().startswith(("DISTINCT ", "ALL ")):
+        raise ValueError("A SELECT DISTINCT or SELECT ALL statement can't take a prefix row limit.")
+    return f"SELECT {template.format(n=_checked_row_limit(row_limit))} {rest}"
+
+
+def _select_with_suffix(sql: str, clause: str, row_limit: int) -> str:
+    """``SELECT ... <clause>`` with ``{n}`` in `clause` replaced by the limit."""
+    if not sql.startswith("SELECT "):
+        raise ValueError("Expected a statement starting with 'SELECT '.")
+    return f"{sql} {clause.format(n=_checked_row_limit(row_limit))}"
+
+
 class DbDialect(ABC):
     """One implementation per supported database. Pure SQL-string helpers
     (quote_ident, qualify) live here too since quoting rules are
@@ -235,6 +265,15 @@ class DbDialect(ABC):
         most one row holding its OUT/INOUT values; for a function, its
         result set. `read_only` asks the database itself to refuse writes."""
         raise NotImplementedError(f"Stored-procedure calling is not implemented for the '{self.name}' dialect yet.")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        """Return `sql`, a plain ``SELECT ... FROM ... [WHERE ...]`` built by
+        the adapter for a table tool, rewritten so the database itself stops
+        after `row_limit` rows. The default leaves `sql` unchanged: the
+        adapter still trims the rows in Python, so a dialect that doesn't
+        override this only fetches more than it needs. Not used for named
+        queries, whose SQL comes from config as written."""
+        return sql
 
     def quote_ident(self, identifier: str) -> str:
         return '"' + identifier.replace('"', '""') + '"'
@@ -330,6 +369,9 @@ class PostgresDialect(DbDialect):
             cur.execute(sql, {"schema": db_schema or "public"})
             rows = cur.fetchall()
         return self._group_procedure_rows(rows, kind_of=lambda t: "function" if t == "FUNCTION" else "procedure")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_suffix(sql, "LIMIT {n}", row_limit)
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         translated = _PARAM_TOKEN.sub(lambda m: f"%({m.group(1)})s", sql)
@@ -492,6 +534,9 @@ class SqlServerDialect(DbDialect):
         rows = cur.fetchall()
         return self._group_procedure_rows(rows, kind_of=lambda t: "function" if t == "FUNCTION" else "procedure")
 
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "TOP ({n})", row_limit)
+
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         return self._execute_positional(conn, sql, params)
 
@@ -561,6 +606,9 @@ class AccessDialect(DbDialect):
 
     def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
         raise NotImplementedError("Microsoft Access saved queries are not stored procedures; introspection is unsupported.")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "TOP {n}", row_limit)
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         return self._execute_positional(conn, sql, params)
@@ -646,6 +694,9 @@ class Db2Dialect(DbDialect):
         cur = conn.cursor()
         cur.execute(sql, (db_schema,))
         return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_suffix(sql, "FETCH FIRST {n} ROWS ONLY", row_limit)
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         order: list[str] = []
@@ -766,6 +817,9 @@ class TeradataDialect(DbDialect):
         ]
         return self._group_procedure_rows(rows, kind_of=lambda _: "procedure")
 
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "TOP {n}", row_limit)
+
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         order: list[str] = []
 
@@ -861,6 +915,9 @@ class FirebirdDialect(DbDialect):
         cur.execute(sql, ())
         return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
 
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "FIRST {n}", row_limit)
+
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         order: list[str] = []
 
@@ -952,6 +1009,9 @@ class SqlAnywhereDialect(DbDialect):
         cur.execute(sql, (db_schema,))
         rows = cur.fetchall()
         return self._group_procedure_rows(rows, kind_of=lambda kind: kind.lower())
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "TOP {n}", row_limit)
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         order: list[str] = []
@@ -1135,6 +1195,9 @@ class SqliteDialect(DbDialect):
     def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
         raise NotImplementedError("SQLite has no stored procedures or functions to introspect.")
 
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_suffix(sql, "LIMIT {n}", row_limit)
+
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         try:
             rows = self._rows_from_cursor(conn.execute(sql, params))
@@ -1226,6 +1289,9 @@ class MySqlDialect(DbDialect):
             cur.execute(sql, {"schema": db_schema})
             rows = cur.fetchall()
         return self._group_procedure_rows(rows, kind_of=lambda t: "function" if t == "FUNCTION" else "procedure")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_suffix(sql, "LIMIT {n}", row_limit)
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         # PyMySQL fills placeholders in with Python's % operator, so a
@@ -1424,6 +1490,9 @@ class OpenEdgeDialect(DbDialect):
 
     def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
         raise NotImplementedError("OpenEdge stored-procedure introspection is not supported.")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "TOP {n}", row_limit)
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         return self._execute_positional(conn, sql, params)

@@ -24,7 +24,10 @@ this.
    from an environment variable named in `dsn_env`.
 5. **Row counts are capped** (`max_rows` per table/query) and enforced
    in the adapter after the query runs, as a safety cap against an
-   unexpectedly huge result set -- not a pagination feature.
+   unexpectedly huge result set -- not a pagination feature. Table
+   selects also send the cap to the database (`LIMIT`, `TOP`, `FIRST`
+   or `FETCH FIRST`) on every dialect except Oracle, which doesn't
+   yet.
 6. **Stored procedures are allowlisted by name in config, and the LLM
    never names one** (Postgres only so far). Each entry under
    `procedures:` is a fixed `proc_<name>` tool. Its name must be a plain

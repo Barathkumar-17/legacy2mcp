@@ -66,10 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   NoPI tables), columns and SQL and external stored procedures from the `DBC`
   views (primary keys from the primary index for now), and bind named query
   values positionally. Catalog reads use the access-restricted `VX` views.
-  External procedures are untested against a live system. `max_rows` is
-  applied after rows are fetched, so the docs and the example config advise
-  a low cap (50) on large tables. DSNs remain environment-only, and the core
-  install does not import the driver.
+  External procedures are untested against a live system. Table selects
+  send `max_rows` as `TOP n`, and the docs and the example config still
+  advise a low cap (50) on large tables. DSNs remain environment-only, and
+  the core install does not import the driver.
 - **Firebird database dialect** (#92): the database adapter can connect
   through the optional `firebird-driver`, introspect user tables, columns,
   primary keys and stored procedures from the `RDB$` catalogs, and bind
@@ -213,6 +213,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Table selects send the row cap to the database** (#248): `select_<table>`
+  tools now write `min(limit, max_rows)` into the query through a new
+  per-dialect `DbDialect.limit_select()` hook, so the database stops early
+  instead of returning every matching row: `LIMIT n` on Postgres, MySQL and
+  SQLite, `FETCH FIRST n ROWS ONLY` on Db2, `TOP (n)` on SQL Server, `TOP n`
+  on Access, Teradata, SQL Anywhere and OpenEdge, and `FIRST n` on
+  Firebird. Oracle keeps the SQL unchanged for now. Rows are still capped in
+  Python afterwards, and named queries are not rewritten.
 - **`analyze` reads argparse `add_argument()` calls**: a sub-command's
   params are now its own arguments (`config`, `log_level`, ...) with their
   type and whether they're required, instead of the handler's `args`. This

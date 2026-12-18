@@ -31,7 +31,9 @@ convention and executed through DbDialect.execute_named(), which
 handles the per-driver translation (see db_dialects.py). Rows beyond
 a table/query's `max_rows` are silently truncated, never raised as an
 error -- consistent with this being a safety cap, not a user-facing
-pagination feature.
+pagination feature. For table selects the dialect may also write the
+limit into the SQL (DbDialect.limit_select()), so the database stops
+early; the Python cap still applies either way.
 """
 
 from __future__ import annotations
@@ -310,8 +312,9 @@ class DbAdapter(BaseAdapter):
             where = " AND ".join(f"{self.dialect.quote_ident(c)} = :{c}" for c in filters)
             sql += f" WHERE {where}"
 
-        rows = self.dialect.execute_named(conn, sql, filters)
         capped = min(limit, table.max_rows)
+        sql = self.dialect.limit_select(sql, capped)
+        rows = self.dialect.execute_named(conn, sql, filters)
         return rows[:capped]
 
     def _run_insert(

@@ -69,8 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   access-restricted `VX` views.
   External procedures are untested against a live system. Table selects
   send `max_rows` as `TOP n`, and the docs and the example config still
-  advise a low cap (50) on large tables. DSNs remain environment-only, and the core
-  install does not import the driver.
+  advise a low cap (50) on large tables. DSNs remain environment-only,
+  and the core install does not import the driver.
 - **Firebird database dialect** (#92): the database adapter can connect
   through the optional `firebird-driver`, introspect user tables, columns,
   primary keys and stored procedures from the `RDB$` catalogs, and bind

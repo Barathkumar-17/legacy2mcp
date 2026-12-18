@@ -176,11 +176,11 @@ def _checked_row_limit(row_limit: int) -> int:
 
 def _select_with_prefix(sql: str, template: str, row_limit: int) -> str:
     """``SELECT <template> ...`` with ``{n}`` in `template` replaced by the
-    limit: TOP n (Access, Teradata, SQL Anywhere, OpenEdge), TOP (n) (SQL
-    Server) or
-    FIRST n (Firebird). The adapter never writes DISTINCT or ALL, and the
-    limit goes before them on some databases and after them on others, so
-    a statement that has one is refused rather than guessed at."""
+    limit: TOP n (Access, Teradata, SQL Anywhere, OpenEdge), TOP (n)
+    (SQL Server) or FIRST n (Firebird). The adapter never writes DISTINCT
+    or ALL, and the limit goes before them on some databases and after
+    them on others, so a statement that has one is refused rather than
+    guessed at."""
     if not sql.startswith("SELECT "):
         raise ValueError("Expected a statement starting with 'SELECT '.")
     rest = sql[len("SELECT ") :]

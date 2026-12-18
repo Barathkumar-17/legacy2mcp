@@ -27,7 +27,7 @@ adapters:
           operations: [select]
           columns: [ID, STATUS, TOTAL, CREATED_AT]
           filterable_columns: [STATUS]
-          max_rows: 50   # applied after the rows come back; keep it low
+          max_rows: 50   # sent to Teradata as TOP n; keep it low
 
 security:
   audit:

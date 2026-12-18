@@ -224,3 +224,65 @@ async def test_unknown_tool_rejected(db_path):
     with pytest.raises(AdapterError, match="Unknown tool"):
         await adapter.invoke("db_select_does_not_exist", {})
     adapter.close()
+
+
+class _RecordingLimitDialect(SqliteTestDialect):
+    """Pushes the limit into the SQL like a real dialect, and records it."""
+
+    def __init__(self):
+        super().__init__()
+        self.limits: list[int] = []
+        self.statements: list[str] = []
+
+    def limit_select(self, sql, row_limit):
+        self.limits.append(row_limit)
+        return f"{sql} LIMIT {row_limit}"
+
+    def execute_named(self, conn, sql, params):
+        self.statements.append(sql)
+        return super().execute_named(conn, sql, params)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("arguments", "expected"), [({}, 2), ({"limit": 1}, 1), ({"limit": 2}, 2), ({"limit": 50}, 2)])
+async def test_select_passes_the_capped_limit_to_the_dialect_hook(db_path, arguments, expected):
+    table = DbTableSettings.model_validate({"name": "orders", "max_rows": 2})
+    dialect = _RecordingLimitDialect()
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=dialect)
+    adapter.discover_tools()
+
+    rows = await adapter.invoke("db_select_orders", arguments)
+
+    assert dialect.limits == [expected]
+    assert dialect.statements[-1].endswith(f" LIMIT {expected}")
+    assert len(rows) == expected
+    adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_python_cap_still_applies_when_the_hook_leaves_the_sql_unchanged(db_path):
+    table = DbTableSettings.model_validate({"name": "orders", "max_rows": 2})
+    dialect = SqliteTestDialect()
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=dialect)
+    adapter.discover_tools()
+
+    rows = await adapter.invoke("db_select_orders", {})
+
+    assert dialect.limit_select("SELECT 1", 2) == "SELECT 1"
+    assert len(rows) == 2
+    adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_named_queries_do_not_go_through_the_limit_hook(db_path):
+    query = DbQuerySettings.model_validate({"name": "all_orders", "sql": "SELECT id FROM orders", "max_rows": 2})
+    dialect = _RecordingLimitDialect()
+    adapter = DbAdapter("db", _settings(db_path, queries=[query]), dialect=dialect)
+    tools = adapter.discover_tools()
+
+    rows = await adapter.invoke(tools[0].name, {})
+
+    assert dialect.limits == []
+    assert dialect.statements == ["SELECT id FROM orders"]
+    assert len(rows) == 2
+    adapter.close()

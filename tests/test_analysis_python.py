@@ -810,3 +810,43 @@ def test_click_group_named_after_its_function_follows_click():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli data export", "cli user-admin-cli add"]
+
+
+def test_click_group_passed_to_add_command_stays_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps_cli():
+            pass
+
+        @click.group()
+        def jobs():
+            pass
+
+        cli.add_command(apps_cli, "applications")
+        cli.add_command(cmd=jobs)
+
+        sub = typer.Typer(name="first")
+        sub = typer.Typer(name="second")
+        app = typer.Typer()
+        app.add_typer(sub)
+
+        @apps_cli.command()
+        def show():
+            pass
+
+        @jobs.command()
+        def run():
+            pass
+
+        @sub.command()
+        def ping():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli ping", "cli run", "cli show"]

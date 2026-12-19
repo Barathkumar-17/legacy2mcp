@@ -371,3 +371,35 @@ def test_commands_on_different_groups_get_their_own_flow_ids(tmp_path):
         ("cli-apps-list", "cli apps list"),
         ("cli-secrets-list", "cli secrets list"),
     ]
+
+
+def test_group_renamed_in_another_file_keeps_its_same_file_name(tmp_path):
+    # Only same-file groups are read for now (#184). When cross-file
+    # add_command is followed, this should become "cli x list".
+    (tmp_path / "cli.py").write_text(textwrap.dedent("""
+        import click
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps_cli():
+            pass
+
+        @apps_cli.command(name="list")
+        def list_apps():
+            pass
+    """))
+    (tmp_path / "main.py").write_text(textwrap.dedent("""
+        import click
+        from cli import apps_cli
+
+        @click.group()
+        def root():
+            pass
+
+        root.add_command(apps_cli, "x")
+    """))
+    a = run_analysis(tmp_path)
+    assert [(f.id, f.name) for f in a.flows] == [("cli-apps-list", "cli apps list")]

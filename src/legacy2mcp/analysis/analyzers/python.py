@@ -564,8 +564,12 @@ class PythonAnalyzer:
         """Command path of each click group / typer app defined in this file:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
-        are the program itself. A group without a literal name, or one whose
-        parent is defined elsewhere, is left out, so its commands keep `cli <name>`."""
+        are the program itself. A group without a literal name, one whose
+        parent is defined elsewhere, or one passed to `add_command` here is left
+        out, so its commands keep `cli <name>`.
+
+        Only this file is read: a group that another file re-attaches or renames
+        (`root.add_command(apps, "x")`) keeps the name declared here for now."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
             return {}
         unknown = object()  # a parent or name we can't resolve
@@ -596,8 +600,14 @@ class PythonAnalyzer:
             elif (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
                   and isinstance(node.value, ast.Call)
                   and imports.qualify(dotted(node.value.func) or "") in {"typer.Typer", "typer.main.Typer"}):
-                typers[node.targets[0].id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
+                var = node.targets[0].id
+                name = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
+                typers[var] = unknown if var in typers else name  # bound twice: can't tell which one is used
         for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_command":
+                cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
+                if isinstance(cmd, ast.Name):  # attached (and maybe renamed) by hand: not followed here
+                    parents.setdefault(cmd.id, []).append((unknown, unknown))
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_typer"
                     and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in typers):
                 kw = next((k for k in node.keywords if k.arg == "name"), None)

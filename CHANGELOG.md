@@ -245,8 +245,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
   same. Commands on two groups no longer share a name or need a `-2` flow
   id. Groups named by a variable or possibly through `**kwargs`, named from
-  a function ending in `_cmd`/`_group` (click versions differ), bound more
-  than once, or passed to `add_command` keep today's `cli <name>`. Only one
+  a function ending in `_cmd`, `_group` and the like (click versions
+  differ), bound more than once, or passed to `add_command` keep today's
+  `cli <name>`. Only one
   file is read for now: a group that another file re-attaches or renames
   keeps the name it has in its own file. Flow ids for grouped commands
   change; re-export selections after re-running `analyze`.

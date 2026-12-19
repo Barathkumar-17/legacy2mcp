@@ -636,7 +636,8 @@ class PythonAnalyzer:
                         name = unknown  # no explicit name, so `**kwargs` may carry one
                     if name is None:  # click's own rule for a name taken from the function
                         name = node.name.lower().replace("_", "-")
-                        if name.rpartition("-")[2] in {"command", "cmd", "group", "grp"}:
+                        left, sep, suffix = name.rpartition("-")
+                        if left and sep and suffix in {"command", "cmd", "group", "grp"}:
                             name = unknown  # click 8.2+ drops this ending, older click keeps it
                         for below in node.decorator_list[index + 1:]:  # a wrapper may change __name__
                             if not imports.qualify(dotted(below.func if isinstance(below, ast.Call) else below)
@@ -654,6 +655,21 @@ class PythonAnalyzer:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and id(node) not in top_ids:
                 if node.name in parents and (bound.get(node.name) or star):
                     bound[node.name] = bound.get(node.name, 0) + 2
+            elif isinstance(node, ast.ClassDef):  # a class body can rebind a group's name for its own decorators
+                inner: list[ast.AST] = list(node.body)
+                while inner:
+                    child = inner.pop()
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store) and child.id in parents:
+                        bound[child.id] = bound.get(child.id, 0) + 2
+                    elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        if child.name in parents:
+                            bound[child.name] = bound.get(child.name, 0) + 2
+                    else:
+                        inner.extend(ast.iter_child_nodes(child))
+            elif (isinstance(node, ast.Call) and imports.qualify(dotted(node.func) or "").endswith("CommandCollection")):
+                for name in ast.walk(node):  # merged into the parent without its own name
+                    if isinstance(name, ast.Name) and name.id in parents:
+                        bound[name.id] = bound.get(name.id, 0) + 2
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for dec in node.decorator_list:  # typer < 0.15 also took a name from @sub.callback(...)
@@ -670,6 +686,9 @@ class PythonAnalyzer:
                     and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in typers):
                 kw = next((k for k in node.keywords if k.arg == "name"), None)
                 var = node.args[0].id
+                if id(node) not in top_ids:  # inside a function or class, `var` may be a local
+                    parents.setdefault(var, []).append((unknown, unknown))
+                    continue
                 if kw or any(k.arg is None for k in node.keywords):
                     # add_typer(name=) wins over Typer(name=); name=None merges the
                     # commands into the parent, and `**kwargs` may carry a name

@@ -1040,3 +1040,55 @@ def test_cli_group_rebound_in_other_scopes_stays_unprefixed():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli a", "cli b", "cli c", "cli d"]
+
+
+def test_cli_group_hidden_by_class_body_or_collection_stays_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps():
+            pass
+
+        @cli.group("jobs")
+        def jobs():
+            pass
+
+        @cli.group()
+        def group():
+            pass
+
+        merged = click.CommandCollection(sources=[jobs])
+
+        class Plugin:
+            apps = click.Group("other")
+
+            @apps.command("ls")
+            def ls():
+                pass
+
+        app = typer.Typer()
+        sub = typer.Typer(name="tools")
+
+        def register():
+            sub = typer.Typer()
+            app.add_typer(sub, name="x")
+
+        @jobs.command()
+        def run():
+            pass
+
+        @group.command()
+        def a():
+            pass
+
+        @sub.command("ping")
+        def ping():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli group a", "cli ls", "cli ping", "cli run"]

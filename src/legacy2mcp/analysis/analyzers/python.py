@@ -203,28 +203,43 @@ def _rebound_names(tree: ast.Module, top: list[ast.AST], bound: Counter[str]) ->
     return names
 
 
-def _is_local(name: ast.Name, up: dict[int, ast.AST]) -> bool:
-    """Whether `name` is a parameter of, or assigned in, the function it is used in."""
-    func = up.get(id(name))
-    while func is not None and not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-        func = up.get(id(func))
-    if func is None:
-        return False
-    params = [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs, func.args.vararg, func.args.kwarg]
-    if name.id in {arg.arg for arg in params if arg}:
-        return True
-    return any(isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id == name.id
-               for node in ast.walk(func))
+def _local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> set[str]:
+    """Parameters of `func` and names assigned in its own scope (not in nested
+    functions, lambdas or comprehensions)."""
+    args = func.args
+    names = {arg.arg for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg] if arg}
+    stack: list[ast.AST] = list(func.body) if isinstance(func.body, list) else [func.body]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif not isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            stack.extend(ast.iter_child_nodes(node))
+    return names
 
 
 def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], roots: set[str]) -> set[str]:
     """Groups that may be attached under a name not read here: passed as
     `commands=`/`sources=`/`typer_instance=`, merged by a CommandCollection, or
-    kept in a module-level list, tuple, set or dict or looped over there
-    (`for g in (db,): cli.add_command(g)`), renamed through typer's `.info.name`, or (for a top
+    kept in a list, tuple, set or dict or looped over (`for g in (db,):
+    cli.add_command(g)`) where the name isn't a function's local, renamed through typer's `.info.name`, or (for a top
     group, when the file has more than one) used as any other plain value.
     Calling a group or reading its attributes is fine."""
     up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    locals_of: dict[int, set[str]] = {}
+
+    def is_local(name: ast.Name) -> bool:  # a parameter of, or assigned in, the function using it
+        func = up.get(id(name))
+        while func is not None and not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            func = up.get(id(func))
+        if func is None:
+            return False
+        if id(func) not in locals_of:
+            locals_of[id(func)] = _local_names(func)
+        return name.id in locals_of[id(func)]
+
     found: set[str] = set()
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in groups):
@@ -236,7 +251,7 @@ def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], r
         # In a list or loop, maybe to be attached (skipped where the name is a function's local).
         listed = (holder is not direct
                   or (isinstance(direct, (ast.For, ast.AsyncFor, ast.comprehension)) and direct.iter is node)
-                  ) and (id(node) in top_ids or not _is_local(node, up))
+                  ) and (id(node) in top_ids or not is_local(node))
         attached = (listed
                     or (isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}))
         merged = isinstance(holder, ast.Call) and (dotted(holder.func) or "").endswith("CommandCollection")

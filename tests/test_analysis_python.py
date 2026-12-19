@@ -1279,7 +1279,6 @@ def test_cli_group_named_like_a_dataclass_field_keeps_its_path():
     assert [e.name for e in result.entry_points] == ["cli db migrate"]
 
 
-
 _ONE_ROOT_FALLBACKS = {
     "module_list": """
         import click
@@ -1312,6 +1311,26 @@ _ONE_ROOT_FALLBACKS = {
         def register(group):
             for g in (db,):
                 group.add_command(g, name="database")
+    """,
+    "loop_in_function_after_nested_store": """
+        import click
+        from rootapp import main
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def register(root):
+            def helper():
+                schema = None
+                return schema
+            names = [schema for schema in ()]
+            for g in [schema]:
+                root.add_command(g, name="tables")
     """,
     "class_body_import": """
         import click
@@ -1390,12 +1409,19 @@ def test_annotated_typer_app_and_local_list_keep_their_path():
         def db():
             pass
 
-        def names(tools):
-            schema = [tools]
-            return schema
+        @db.group()
+        def schema():
+            pass
+
+        def names(schema):
+            return [schema]
 
         @users.command()
         def add():
             pass
+
+        @schema.command()
+        def show():
+            pass
     """)
-    assert [e.name for e in result.entry_points] == ["cli users add"]
+    assert sorted(e.name for e in result.entry_points) == ["cli schema show", "cli users add"]

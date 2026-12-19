@@ -982,3 +982,61 @@ def test_deep_cli_group_chain_written_child_first():
     lines += ["@click.group()\ndef g0():\n    pass\n", f"@g{depth}.command()\ndef leaf():\n    pass\n"]
     result = _analyze("cli.py", "\n".join(lines))
     assert [e.name for e in result.entry_points] == [" ".join(["cli", *(f"n{i}" for i in range(1, depth + 1)), "leaf"])]
+
+
+def test_cli_group_rebound_in_other_scopes_stays_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+        from plugins import *
+
+        def require_login(f):
+            def wrapper():
+                return f()
+            return wrapper
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group()
+        @require_login
+        def admin():
+            pass
+
+        @cli.group("first")
+        def apps():
+            pass
+
+        def swap():
+            global apps
+            apps = click.Group("second")
+
+        def setup():
+            @cli.group("fake")
+            def extra():
+                pass
+
+        app = typer.Typer()
+
+        def build():
+            sub = typer.Typer(name="local")
+            app.add_typer(sub)
+
+        @admin.command()
+        def a():
+            pass
+
+        @apps.command()
+        def b():
+            pass
+
+        @extra.command()
+        def c():
+            pass
+
+        @sub.command()
+        def d():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli a", "cli b", "cli c", "cli d"]

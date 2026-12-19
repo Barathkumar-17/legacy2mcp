@@ -128,6 +128,12 @@ def _click_default_name(func_name: str) -> str | None:
     return None if sep and suffix in {"command", "cmd", "group", "grp"} else name
 
 
+def _possible_names(func_name: str) -> set[str]:
+    """Every name click or typer may give a command named from its function."""
+    name = func_name.lower().replace("_", "-")
+    return {name, _click_default_name(func_name) or name.rpartition("-")[0]}
+
+
 def _module_level_nodes(tree: ast.Module) -> list[ast.AST]:
     """Nodes run at module level: function and class bodies have their own
     scope, but their decorators, defaults and bases don't."""
@@ -220,20 +226,25 @@ def _local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> s
     return names
 
 
-def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], roots: set[str]) -> set[str]:
+def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[int], groups: set[str],
+                        roots: set[str]) -> set[str]:
     """Groups that may be attached under a name not read here: passed as
     `commands=`/`sources=`/`typer_instance=`, merged by a CommandCollection, or
     kept in a list, tuple, set or dict or looped over (`for g in (db,):
     cli.add_command(g)`) where the name isn't a function's local, renamed through typer's `.info.name`, or (for a top
     group, when the file has more than one) used as any other plain value.
     Calling a group or reading its attributes is fine."""
-    up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     locals_of: dict[int, set[str]] = {}
 
     def is_local(name: ast.Name) -> bool:  # a parameter of, or assigned in, the function using it
+        child: ast.AST = name
         func = up.get(id(name))
-        while func is not None and not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            func = up.get(id(func))
+        while func is not None:
+            if isinstance(func, ast.Lambda) and func.body is child:
+                break
+            if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(n is child for n in func.body):
+                break  # defaults, decorators and annotations run in the enclosing scope
+            child, func = func, up.get(id(func))
         if func is None:
             return False
         if id(func) not in locals_of:
@@ -263,6 +274,61 @@ def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], r
         if attached or merged or renamed or (node.id in roots and len(roots) > 1 and not called_or_read):
             found.add(node.id)
     return found
+
+
+_COMMAND_DICTS = {"commands", "registered_groups", "registered_commands"}
+_READ_ONLY_DICT_CALLS = {"get", "keys", "values", "items"}
+_DICT_EDITS = {"pop", "popitem", "update", "setdefault", "clear", "__setitem__", "__delitem__"}
+
+
+def _group_aliases(tree: ast.Module, groups: set[str]) -> dict[str, str]:
+    """Names assigned a group (`p = db`), mapped to that group."""
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if isinstance(value, ast.Name) and value.id in groups:
+            aliases.update({t.id: value.id for t in targets if isinstance(t, ast.Name) and t.id not in groups})
+    return aliases
+
+
+def _edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str], aliases: dict[str, str]) -> set[str]:
+    """Groups whose sub-command dict (click `.commands`, typer
+    `.registered_groups`/`.registered_commands`) is used other than read:
+    `cli.commands["x"] = cli.commands.pop("apps")` renames a child unseen.
+    An edit through a name not known as a group (a parameter, `self`) may hit
+    any of them, so then all are returned."""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and dotted(node.func) in {"getattr", "setattr", "delattr", "vars"}
+                and node.args and isinstance(node.args[0], ast.Name)
+                and _str_const(node.args[1] if len(node.args) > 1 else None) in {None, *_COMMAND_DICTS}):
+            name = node.args[0].id
+            found.add(aliases.get(name, name))
+        if not (isinstance(node, ast.Attribute) and node.attr in _COMMAND_DICTS):
+            continue
+        holder = up.get(id(node))
+        called = isinstance(holder, ast.Attribute) and isinstance(up.get(id(holder)), ast.Call) \
+            and up[id(holder)].func is holder
+        receiver = node.value.id if isinstance(node.value, ast.Name) else None
+        group = aliases.get(receiver, receiver) if receiver else None
+        if group in groups:
+            read = isinstance(node.ctx, ast.Load) and (
+                (isinstance(holder, ast.Subscript) and holder.value is node and isinstance(holder.ctx, ast.Load))
+                or (called and holder.attr in _READ_ONLY_DICT_CALLS)
+                or isinstance(holder, ast.Compare)
+                or (isinstance(holder, (ast.For, ast.AsyncFor, ast.comprehension)) and holder.iter is node))
+            if not read:
+                found.add(group)
+        elif (not isinstance(node.ctx, ast.Load)
+              or (isinstance(holder, ast.Subscript) and holder.value is node and not isinstance(holder.ctx, ast.Load))
+              or (called and holder.attr in _DICT_EDITS)):
+            return set(groups)
+    return found & groups
 
 
 def _str_template(node: ast.AST | None) -> str | None:
@@ -714,14 +780,22 @@ class PythonAnalyzer:
         Only this file is read, so a group whose name could change in a way not
         read here is left out and its commands keep `cli <name>`: a name from a
         variable or `**kwargs`, a module-level name bound more than once, a group
-        attached by hand (`add_command`, a loop, `commands=[...]`), or a name
-        that differs between click/typer versions. Cross-file renames aren't seen
+        attached by hand (`add_command`, a loop, `commands=[...]`), a group that
+        a same-named sibling or a hand-edited `.commands` dict may replace, or a
+        name that differs between click/typer versions. Cross-file renames aren't seen
         yet: a group that another file re-attaches or renames
         (`root.add_command(apps, "x")`) keeps the name declared here for now."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
             return {}
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
+        # parent variable -> [(owner, name or unknown)] for every child it may hold: two
+        # children with the same name on one parent replace each other
+        claims: dict[str, list[tuple[object, object]]] = {}
+
+        def claim(parent: str, owner: object, names: object) -> None:
+            for name in names if isinstance(names, set) else {names}:
+                claims.setdefault(parent, []).append((owner, name))
         typers: dict[str, object] = {}  # module-level typer.Typer() variable -> its literal name, None, or unknown
         top = _module_level_nodes(tree)
         top_ids = {id(node) for node in top}
@@ -747,11 +821,20 @@ class PythonAnalyzer:
                 for index, dec in enumerate(node.decorator_list):
                     call = dec if isinstance(dec, ast.Call) else None
                     raw = dotted(call.func if call else dec) or ""
-                    if imports.qualify(raw).split(".")[-1] != "group":
+                    kind = imports.qualify(raw).split(".")[-1]
+                    receiver = raw.rpartition(".")[0]
+                    if kind == "command" and receiver and imports.qualify(receiver) not in {"click", "typer"}:
+                        pos = call.args[0] if call and call.args else None
+                        kw = next((k.value for k in call.keywords if k.arg == "name"), None) if call else None
+                        name = literal(pos if pos is not None else kw)
+                        if name is None:  # a wrapper below is taken to keep __name__ (functools.wraps)
+                            kwargs = call and any(k.arg is None for k in call.keywords)
+                            name = unknown if kwargs else _possible_names(node.name)
+                        claim(receiver, id(dec), name)
+                    if kind != "group":
                         continue
                     if id(node) not in top_ids and (top_bound[node.name] or "*" in ambiguous):
                         ambiguous.add(node.name)  # a group in a function or class may shadow a module-level name
-                    receiver = raw.rpartition(".")[0]
                     if (imports.qualify(receiver) == "click" if receiver
                             else imports.qualify(raw).startswith("click.")):
                         parents.setdefault(node.name, []).append((None, None))
@@ -767,6 +850,9 @@ class PythonAnalyzer:
                     if name is None:  # named from the function, unless a wrapper below may change __name__
                         wrapped = not all(is_click(below) for below in node.decorator_list[index + 1:])
                         name = unknown if wrapped else _click_default_name(node.name) or unknown
+                        claim(receiver, node.name, unknown if wrapped else _possible_names(node.name))
+                    else:
+                        claim(receiver, node.name, name)
                     parents.setdefault(node.name, []).append((receiver, name))
             elif (id(node) in top_ids and isinstance(node, (ast.Assign, ast.AnnAssign))
                   and isinstance(target := node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
@@ -780,6 +866,7 @@ class PythonAnalyzer:
                     and isinstance(node.func.value, ast.Name) and node.func.value.id in typers
                     and (node.args or any(k.arg in {"name", None} for k in node.keywords))):
                 typers[node.func.value.id] = unknown
+        aliases = _group_aliases(tree, set(parents) | set(typers))
         # 3. Groups attached by a call: add_command isn't followed, add_typer is.
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
@@ -788,6 +875,15 @@ class PythonAnalyzer:
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
                 if isinstance(cmd, ast.Name):
                     ambiguous.add(cmd.id)
+                given = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords
+                                                                      if k.arg == "name"), None)
+                name = literal(given)
+                if given is None and any(k.arg is None for k in node.keywords):
+                    name = unknown
+                elif name is None:  # added under its own name, often the variable's
+                    name = _possible_names(cmd.id) if isinstance(cmd, ast.Name) else unknown
+                if receiver := dotted(node.func.value):
+                    claim(receiver, id(node), name)
             elif node.func.attr == "add_typer" and node.args and isinstance(node.args[0], ast.Name):
                 var = node.args[0].id
                 if var not in typers:
@@ -804,13 +900,22 @@ class PythonAnalyzer:
                     name = typers[var]
                 parents.setdefault(var, []).append((dotted(node.func.value) or unknown,
                                                     unknown if name is None else name))
+                if receiver := dotted(node.func.value):
+                    claim(receiver, var, unknown if name is None else name)
         for var in typers:
             parents.setdefault(var, [(None, None)])
-        siblings = Counter(links[0] for links in parents.values()
-                           if len(links) == 1 and all(isinstance(part, str) for part in links[0]))
-        ambiguous |= {var for var, links in parents.items() if len(links) == 1 and siblings[links[0]] > 1}
+        for alias, group in aliases.items():  # `p = db; p.add_command(x, "schema")` adds to db
+            claims.setdefault(group, []).extend(claims.get(alias, []))
+        for var, links in parents.items():  # another child of the same parent may take this name
+            if len(links) == 1 and isinstance(links[0][0], str):
+                parent, name = links[0]
+                if any(owner != var and other in {name, unknown} for owner, other in claims.get(parent, [])):
+                    ambiguous.add(var)
+        up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        edited = _edited_by_hand(tree, up, set(parents), aliases)
+        ambiguous |= {var for var, links in parents.items() if any(parent in edited for parent, _ in links)}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        ambiguous |= _attached_as_values(tree, top_ids, set(parents), roots)
+        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

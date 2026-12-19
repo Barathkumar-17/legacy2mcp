@@ -868,7 +868,11 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
         def my_apps():
             pass
 
-        @cli.group(**{"name": "q"})
+        @click.group()
+        def other():
+            pass
+
+        @other.group(**{"name": "q"})
         def w():
             pass
 
@@ -1379,6 +1383,138 @@ _ONE_ROOT_FALLBACKS = {
 
         @db.group("schema")
         def schema():
+            pass
+    """,
+    "command_named_like_group_by_suffix": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        @db.command()
+        def schema_cmd():
+            pass
+    """,
+    "add_command_over_group": """
+        import click
+        from helpers import reset
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        db.add_command(reset, "schema")
+    """,
+    "add_command_named_after_variable": """
+        import click
+        from helpers import schema_cmd
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        db.add_command(schema_cmd)
+    """,
+    "commands_dict_swap": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        db.commands["tables"] = db.commands.pop("schema")
+    """,
+    "nested_default_named_like_group": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def register(root):
+            def add(schema=None, groups=[schema]):
+                for g in groups:
+                    root.add_command(g, name="tables")
+            add()
+    """,
+    "sibling_named_through_kwargs": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        @db.group(**{"name": "schema"})
+        def tables():
+            pass
+    """,
+    "command_added_through_alias": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        p = db
+
+        @p.command("schema")
+        def reset():
+            pass
+    """,
+    "commands_edited_through_parameter": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def rename(group):
+            group.commands["tables"] = group.commands.pop("schema")
+
+        rename(db)
+    """,
+    "typer_command_named_like_group": """
+        import typer
+
+        app = typer.Typer()
+        tools = typer.Typer()
+        app.add_typer(tools, name="tools")
+
+        @app.command("tools")
+        def other():
             pass
     """,
 }

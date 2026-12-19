@@ -247,9 +247,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `-2` flow id. Where the group's name can't be known for sure from the file, its
   commands keep today's `cli <name>`: a name from a variable or
   `**kwargs`, a module-level name bound more than once, a group attached
-  by hand (`add_command`, a loop, `commands=[...]`), or a name that click
-  or typer versions spell differently (a function ending in `_cmd` or
-  `_group`). Only one file is read for now: a group that another file
+  by hand (`add_command`, a loop, `commands=[...]`), a group that another
+  command or group on the same parent may replace (same name, or a
+  `.commands` dict edited by hand), or a name that click or typer versions
+  spell differently (a function ending in `_cmd` or `_group`). Only one file is read for now: a group that another file
   re-attaches or renames keeps the name it has in its own file. Flow ids
   for grouped commands change; re-export selections after re-running
   `analyze`.

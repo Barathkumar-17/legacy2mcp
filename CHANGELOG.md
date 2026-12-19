@@ -244,12 +244,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (`cli hosting apps list`), and typer sub-apps added with
   `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
   same. Commands on two groups no longer share a name or need a `-2` flow
-  id. Groups named by a variable or other non-literal expression, or passed
-  to `add_command`, keep
-  today's `cli <name>`. Only one file is read for now: a group that another
-  file re-attaches or renames keeps the name it has in its own file. Flow
-  ids for grouped commands change; re-export selections after re-running
-  `analyze`.
+  id. Groups named by a variable, possibly through `**kwargs`, or passed to
+  `add_command` keep today's `cli <name>`. Only one file is read for now:
+  a group that another file re-attaches or renames keeps the name it has in
+  its own file. Flow ids for grouped commands change; re-export selections
+  after re-running `analyze`.
 - **REST path parameters stay in their segment** (#203): values are
   percent-encoded, and empty, `.` or `..` values are rejected with an
   `AdapterError`.

@@ -869,6 +869,22 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
         def w():
             pass
 
+        @cli.group("named", **{"help": "h"})
+        def g3():
+            pass
+
+        @g3.command("b")
+        def b():
+            pass
+
+        @cli.group(name=None, **{"help": "h"})
+        def kwnone():
+            pass
+
+        @kwnone.command("c")
+        def c():
+            pass
+
         @my_apps_cmd.command("ls")
         def ls():
             pass
@@ -892,4 +908,4 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
         def pong():
             pass
     """)
-    assert sorted(e.name for e in result.entry_points) == ["cli my-apps ls", "cli ping", "cli pong", "cli run"]
+    assert sorted(e.name for e in result.entry_points) == ["cli kwnone c", "cli my-apps ls", "cli named b", "cli ping", "cli pong", "cli run"]

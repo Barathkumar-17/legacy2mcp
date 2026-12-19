@@ -565,8 +565,9 @@ class PythonAnalyzer:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
         are the program itself. A group named by a variable or other non-literal
-        expression, one whose parent is defined elsewhere, or one passed to
-        `add_command` here is left out, so its commands keep `cli <name>`.
+        expression or maybe through `**kwargs`, one whose parent is defined
+        elsewhere, or one passed to `add_command` here is left out, so its
+        commands keep `cli <name>`.
 
         Only this file is read: a group that another file re-attaches or renames
         (`root.add_command(apps, "x")`) keeps the name declared here for now."""
@@ -594,9 +595,9 @@ class PythonAnalyzer:
                         continue
                     pos = call.args[0] if call and call.args else None
                     kw = next((k.value for k in call.keywords if k.arg == "name"), None) if call else None
-                    # `**kwargs` may carry the name
-                    name = unknown if call and any(k.arg is None for k in call.keywords) else literal(
-                        pos if pos is not None else kw)
+                    name = literal(pos if pos is not None else kw)
+                    if pos is None and kw is None and call and any(k.arg is None for k in call.keywords):
+                        name = unknown  # no explicit name, so `**kwargs` may carry one
                     if name is None:  # click's own rule for a name taken from the function
                         left, sep, suffix = node.name.lower().replace("_", "-").rpartition("-")
                         name = left if sep and suffix in {"command", "cmd", "group", "grp"} else f"{left}{sep}{suffix}"

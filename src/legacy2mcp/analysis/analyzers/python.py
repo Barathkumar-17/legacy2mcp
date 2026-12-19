@@ -203,6 +203,20 @@ def _rebound_names(tree: ast.Module, top: list[ast.AST], bound: Counter[str]) ->
     return names
 
 
+def _is_local(name: ast.Name, up: dict[int, ast.AST]) -> bool:
+    """Whether `name` is a parameter of, or assigned in, the function it is used in."""
+    func = up.get(id(name))
+    while func is not None and not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        func = up.get(id(func))
+    if func is None:
+        return False
+    params = [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs, func.args.vararg, func.args.kwarg]
+    if name.id in {arg.arg for arg in params if arg}:
+        return True
+    return any(isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id == name.id
+               for node in ast.walk(func))
+
+
 def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], roots: set[str]) -> set[str]:
     """Groups that may be attached under a name not read here: passed as
     `commands=`/`sources=`/`typer_instance=`, merged by a CommandCollection, or
@@ -219,9 +233,10 @@ def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], r
         called_or_read = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
         while isinstance(holder, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Starred)):
             holder = up.get(id(holder))
-        listed = id(node) in top_ids and (  # module-level list or loop, maybe to attach it (inside a
-            holder is not direct  # function the same name is usually a local)
-            or (isinstance(direct, (ast.For, ast.AsyncFor, ast.comprehension)) and direct.iter is node))
+        # In a list or loop, maybe to be attached (skipped where the name is a function's local).
+        listed = (holder is not direct
+                  or (isinstance(direct, (ast.For, ast.AsyncFor, ast.comprehension)) and direct.iter is node)
+                  ) and (id(node) in top_ids or not _is_local(node, up))
         attached = (listed
                     or (isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}))
         merged = isinstance(holder, ast.Call) and (dotted(holder.func) or "").endswith("CommandCollection")
@@ -738,11 +753,12 @@ class PythonAnalyzer:
                         wrapped = not all(is_click(below) for below in node.decorator_list[index + 1:])
                         name = unknown if wrapped else _click_default_name(node.name) or unknown
                     parents.setdefault(node.name, []).append((receiver, name))
-            elif (id(node) in top_ids and isinstance(node, ast.Assign) and len(node.targets) == 1
-                  and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Call)
+            elif (id(node) in top_ids and isinstance(node, (ast.Assign, ast.AnnAssign))
+                  and isinstance(target := node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
+                  and (isinstance(node, ast.AnnAssign) or len(node.targets) == 1)
+                  and isinstance(node.value, ast.Call)
                   and imports.qualify(dotted(node.value.func) or "") in {"typer.Typer", "typer.main.Typer"}):
-                typers[node.targets[0].id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"),
-                                                          None))
+                typers[target.id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
         # 2. typer < 0.14 also took a name from sub.callback(...); read before add_typer below.
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "callback"
@@ -775,6 +791,9 @@ class PythonAnalyzer:
                                                     unknown if name is None else name))
         for var in typers:
             parents.setdefault(var, [(None, None)])
+        siblings = Counter(links[0] for links in parents.values()
+                           if len(links) == 1 and all(isinstance(part, str) for part in links[0]))
+        ambiguous |= {var for var, links in parents.items() if len(links) == 1 and siblings[links[0]] > 1}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
         ambiguous |= _attached_as_values(tree, top_ids, set(parents), roots)
 

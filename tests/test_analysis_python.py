@@ -3,6 +3,8 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from legacy2mcp.analysis.analyzers.python import PythonAnalyzer, module_name_for
 from legacy2mcp.analysis.walk import SourceFile
 
@@ -1277,11 +1279,11 @@ def test_cli_group_named_like_a_dataclass_field_keeps_its_path():
     assert [e.name for e in result.entry_points] == ["cli db migrate"]
 
 
-def test_cli_group_registered_from_a_list_or_renamed_late_stays_unprefixed():
-    result = _analyze("cli.py", """
+
+_ONE_ROOT_FALLBACKS = {
+    "module_list": """
         import click
-        import typer
-        from rootapp import app, main
+        from rootapp import main
 
         @click.group()
         def db():
@@ -1293,36 +1295,107 @@ def test_cli_group_registered_from_a_list_or_renamed_late_stays_unprefixed():
 
         COMMANDS = [db]
         for cmd in COMMANDS:
-            main.add_command(cmd)
+            main.add_command(cmd, name="database")
+    """,
+    "loop_in_function": """
+        import click
+        from rootapp import main
 
-        users = typer.Typer()
-        roles = typer.Typer()
-        users.add_typer(roles, name="roles")
-        for name, sub in {"users": users}.items():
-            app.add_typer(sub, name=name)
+        @click.group()
+        def db():
+            pass
 
-        team = typer.Typer(name="team")
-        tools = typer.Typer()
-        team.add_typer(tools, name="tools")
-        team.info.name = "people"
+        @db.group()
+        def schema():
+            pass
+
+        def register(group):
+            for g in (db,):
+                group.add_command(g, name="database")
+    """,
+    "class_body_import": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
 
         class Plugin:
             from helpers import schema
 
             @schema.command()
-            def seed():
+            def show():
                 pass
+    """,
+    "star_import_after_typer_app": """
+        import typer
 
-        @schema.command()
+        app = typer.Typer()
+        tools = typer.Typer()
+        app.add_typer(tools, name="tools")
+        from helpers import *
+    """,
+    "typer_info_name": """
+        import typer
+
+        team = typer.Typer(name="team")
+        tools = typer.Typer()
+        team.add_typer(tools, name="tools")
+        team.info.name = "people"
+    """,
+    "same_named_siblings": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group("schema")
+        def schema_v1():
+            pass
+
+        @db.group("schema")
+        def schema():
+            pass
+    """,
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ONE_ROOT_FALLBACKS))
+def test_cli_group_that_may_change_unseen_stays_unprefixed(case):
+    leaf = "tools" if "typer" in case else "schema"
+    code = textwrap.dedent(_ONE_ROOT_FALLBACKS[case]) + textwrap.dedent(f"""
+        @{leaf}.command()
         def show():
             pass
+    """)
+    result = _analyze("cli.py", code)
+    assert [e.name for e in result.entry_points if e.handler == "cli.py::show"] == ["cli show"]
 
-        @roles.command()
-        def grant():
+
+def test_annotated_typer_app_and_local_list_keep_their_path():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        app: typer.Typer = typer.Typer()
+        users: typer.Typer = typer.Typer()
+        app.add_typer(users, name="users")
+
+        @click.group()
+        def db():
             pass
 
-        @tools.command()
-        def ls():
+        def names(tools):
+            schema = [tools]
+            return schema
+
+        @users.command()
+        def add():
             pass
     """)
-    assert sorted(e.name for e in result.entry_points) == ["cli grant", "cli ls", "cli seed", "cli show"]
+    assert [e.name for e in result.entry_points] == ["cli users add"]

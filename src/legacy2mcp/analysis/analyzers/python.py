@@ -637,7 +637,7 @@ class PythonAnalyzer:
                     if name is None:  # click's own rule for a name taken from the function
                         name = node.name.lower().replace("_", "-")
                         left, sep, suffix = name.rpartition("-")
-                        if left and sep and suffix in {"command", "cmd", "group", "grp"}:
+                        if sep and suffix in {"command", "cmd", "group", "grp"}:
                             name = unknown  # click 8.2+ drops this ending, older click keeps it
                         for below in node.decorator_list[index + 1:]:  # a wrapper may change __name__
                             if not imports.qualify(dotted(below.func if isinstance(below, ast.Call) else below)
@@ -670,13 +670,11 @@ class PythonAnalyzer:
                 for name in ast.walk(node):  # merged into the parent without its own name
                     if isinstance(name, ast.Name) and name.id in parents:
                         bound[name.id] = bound.get(name.id, 0) + 2
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for dec in node.decorator_list:  # typer < 0.15 also took a name from @sub.callback(...)
-                    if (isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) and dec.func.attr == "callback"
-                            and isinstance(dec.func.value, ast.Name) and dec.func.value.id in typers
-                            and (dec.args or any(k.arg in {"name", None} for k in dec.keywords))):
-                        typers[dec.func.value.id] = unknown
+        for node in ast.walk(tree):  # typer < 0.15 also took a name from sub.callback(...)
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "callback"
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id in typers
+                    and (node.args or any(k.arg in {"name", None} for k in node.keywords))):
+                typers[node.func.value.id] = unknown
         for node in ast.walk(tree):  # after every callback above has been seen
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_command":
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
@@ -698,6 +696,25 @@ class PythonAnalyzer:
                 parents.setdefault(var, []).append((dotted(node.func.value) or unknown, unknown if name is None else name))
         for var in typers:
             parents.setdefault(var, [(None, None)])
+        # With more than one top group, one used as a plain value (`for g in (db,):
+        # cli.add_command(g)`, `commands=[db]`, `add_typer(typer_instance=db)`) may be
+        # attached under a name not read here, so it can't be taken as the program.
+        roots = {var for var, links in parents.items() if links == [(None, None)]}
+        up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        star_lines = [node.lineno for node in top if isinstance(node, ast.ImportFrom)
+                      and any(alias.name == "*" for alias in node.names)]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in roots:
+                direct = holder = up.get(id(node))
+                plain = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
+                while isinstance(holder, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Starred)):
+                    holder = up.get(id(holder))
+                attached = isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}
+                if attached or (len(roots) > 1 and not plain):
+                    bound[node.id] = bound.get(node.id, 0) + 2
+            elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in parents
+                  and any(line > node.lineno for line in star_lines)):  # a later star import may rebind it
+                bound[node.name] = bound.get(node.name, 0) + 2
 
         paths: dict[str, list[str] | None] = {}
         for var in parents:

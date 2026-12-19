@@ -1092,3 +1092,62 @@ def test_cli_group_hidden_by_class_body_or_collection_stays_unprefixed():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli group a", "cli ls", "cli ping", "cli run"]
+
+
+def test_cli_group_attached_as_a_value_stays_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        @click.group()
+        def cli():
+            pass
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def migrate():
+            pass
+
+        @click.group()
+        def jobs():
+            pass
+
+        @jobs.group("queue")
+        def queue():
+            pass
+
+        @cli.group()
+        def _grp():
+            pass
+
+        for group in (db,):
+            cli.add_command(group)
+        main = click.Group("main", commands=[jobs])
+
+        app = typer.Typer()
+        users = typer.Typer()
+        roles = typer.Typer()
+        users.add_typer(roles, name="roles")
+        app.add_typer(typer_instance=users, name="users")
+        roles.callback(name="r")
+
+        @migrate.command()
+        def up():
+            pass
+
+        @queue.command()
+        def drain():
+            pass
+
+        @_grp.command()
+        def hidden():
+            pass
+
+        @roles.command()
+        def grant():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli drain", "cli grant", "cli hidden", "cli up"]

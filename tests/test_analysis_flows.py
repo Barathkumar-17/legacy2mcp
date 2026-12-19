@@ -374,8 +374,8 @@ def test_commands_on_different_groups_get_their_own_flow_ids(tmp_path):
 
 
 def test_group_renamed_in_another_file_keeps_its_same_file_name(tmp_path):
-    # Only same-file groups are read for now (#184). When cross-file
-    # add_command is followed, this should become "cli x list".
+    # Only same-file groups are read for now (#184): the add_command in
+    # main.py is not followed yet. The cross-file PR decides what this becomes.
     (tmp_path / "cli.py").write_text(textwrap.dedent("""
         import click
 

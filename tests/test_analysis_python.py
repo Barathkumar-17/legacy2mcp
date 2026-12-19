@@ -850,3 +850,46 @@ def test_click_group_passed_to_add_command_stays_unprefixed():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli ping", "cli run", "cli show"]
+
+
+def test_cli_group_names_given_as_none_or_through_kwargs():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group(name=None)
+        def my_apps_cmd():
+            pass
+
+        @cli.group(**{"name": "q"})
+        def w():
+            pass
+
+        @my_apps_cmd.command("ls")
+        def ls():
+            pass
+
+        @w.command()
+        def run():
+            pass
+
+        app = typer.Typer()
+        sub = typer.Typer(name="y")
+        named = typer.Typer(name="z")
+        opts = {"name": "o"}
+        app.add_typer(sub, name=None)
+        app.add_typer(named, **opts)
+
+        @sub.command("ping")
+        def ping():
+            pass
+
+        @named.command("pong")
+        def pong():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli my-apps ls", "cli ping", "cli pong", "cli run"]

@@ -564,9 +564,9 @@ class PythonAnalyzer:
         """Command path of each click group / typer app defined in this file:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
-        are the program itself. A group without a literal name, one whose
-        parent is defined elsewhere, or one passed to `add_command` here is left
-        out, so its commands keep `cli <name>`.
+        are the program itself. A group named by a variable or other non-literal
+        expression, one whose parent is defined elsewhere, or one passed to
+        `add_command` here is left out, so its commands keep `cli <name>`.
 
         Only this file is read: a group that another file re-attaches or renames
         (`root.add_command(apps, "x")`) keeps the name declared here for now."""
@@ -577,7 +577,9 @@ class PythonAnalyzer:
         typers: dict[str, object] = {}  # typer.Typer() variable -> its literal name, None, or unknown
 
         def literal(node: ast.AST | None) -> object:
-            return None if node is None else _str_const(node) or unknown
+            if node is None or (isinstance(node, ast.Constant) and node.value is None):
+                return None
+            return _str_const(node) or unknown
 
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -592,7 +594,9 @@ class PythonAnalyzer:
                         continue
                     pos = call.args[0] if call and call.args else None
                     kw = next((k.value for k in call.keywords if k.arg == "name"), None) if call else None
-                    name = literal(pos if pos is not None else kw)
+                    # `**kwargs` may carry the name
+                    name = unknown if call and any(k.arg is None for k in call.keywords) else literal(
+                        pos if pos is not None else kw)
                     if name is None:  # click's own rule for a name taken from the function
                         left, sep, suffix = node.name.lower().replace("_", "-").rpartition("-")
                         name = left if sep and suffix in {"command", "cmd", "group", "grp"} else f"{left}{sep}{suffix}"
@@ -611,8 +615,14 @@ class PythonAnalyzer:
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_typer"
                     and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in typers):
                 kw = next((k for k in node.keywords if k.arg == "name"), None)
-                name = literal(kw.value) if kw else typers[node.args[0].id]
-                parents.setdefault(node.args[0].id, []).append((dotted(node.func.value) or unknown, unknown if name is None else name))
+                var = node.args[0].id
+                if kw or any(k.arg is None for k in node.keywords):
+                    # add_typer(name=) wins over Typer(name=); name=None merges the
+                    # commands into the parent, and `**kwargs` may carry a name
+                    name = literal(kw.value) if kw else unknown
+                else:
+                    name = typers[var]
+                parents.setdefault(var, []).append((dotted(node.func.value) or unknown, unknown if name is None else name))
         for var in typers:
             parents.setdefault(var, [(None, None)])
 

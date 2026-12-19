@@ -171,6 +171,7 @@ def _rebound_names(tree: ast.Module, top: list[ast.AST], bound: Counter[str]) ->
     body, or defined before a star import that may replace them. A star import
     also adds `*`: a group defined in a function may shadow a name it brought in."""
     names = {name for name, count in bound.items() if count > 1}
+    top_ids = {id(node) for node in top}
     star_lines = [node.lineno for node in top
                   if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)]
     for node in ast.walk(tree):
@@ -184,24 +185,31 @@ def _rebound_names(tree: ast.Module, top: list[ast.AST], bound: Counter[str]) ->
                 child = body.pop()
                 if isinstance(child, ast.Name):
                     (stored if isinstance(child.ctx, ast.Store) else used).add(child.id)
+                elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                    stored.update(alias.asname or alias.name.split(".")[0] for alias in child.names)
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
                     body.extend(getattr(child, "decorator_list", []))
                 else:
                     body.extend(ast.iter_child_nodes(child))
             names |= stored & used
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and star_lines and max(star_lines) > node.lineno:
+        elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and id(node) in top_ids
+              and star_lines and max(star_lines) > node.lineno):
             names.add(node.name)
+        elif (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and id(node) in top_ids
+              and star_lines and max(star_lines) > node.lineno):
+            names.add(node.id)
     if star_lines:
         names.add("*")
     return names
 
 
-def _attached_as_values(tree: ast.Module, groups: set[str], roots: set[str]) -> set[str]:
+def _attached_as_values(tree: ast.Module, top_ids: set[int], groups: set[str], roots: set[str]) -> set[str]:
     """Groups that may be attached under a name not read here: passed as
     `commands=`/`sources=`/`typer_instance=`, merged by a CommandCollection, or
-    (for a top group, when the file has more than one) used as any other plain value,
-    such as `for g in (db,): cli.add_command(g)`. Calling a group or reading
-    its attributes is fine."""
+    kept in a module-level list, tuple, set or dict or looped over there
+    (`for g in (db,): cli.add_command(g)`), renamed through typer's `.info.name`, or (for a top
+    group, when the file has more than one) used as any other plain value.
+    Calling a group or reading its attributes is fine."""
     up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -211,9 +219,18 @@ def _attached_as_values(tree: ast.Module, groups: set[str], roots: set[str]) -> 
         called_or_read = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
         while isinstance(holder, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Starred)):
             holder = up.get(id(holder))
-        attached = isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}
+        listed = id(node) in top_ids and (  # module-level list or loop, maybe to attach it (inside a
+            holder is not direct  # function the same name is usually a local)
+            or (isinstance(direct, (ast.For, ast.AsyncFor, ast.comprehension)) and direct.iter is node))
+        attached = (listed
+                    or (isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}))
         merged = isinstance(holder, ast.Call) and (dotted(holder.func) or "").endswith("CommandCollection")
-        if attached or merged or (node.id in roots and len(roots) > 1 and not called_or_read):
+        renamed = False  # typer reads `sub.info.name` only when the CLI is built
+        if isinstance(direct, ast.Attribute) and direct.attr == "info":
+            outer = up.get(id(direct))
+            renamed = isinstance(direct.ctx, ast.Store) or (isinstance(outer, ast.Attribute)
+                                                            and isinstance(outer.ctx, ast.Store))
+        if attached or merged or renamed or (node.id in roots and len(roots) > 1 and not called_or_read):
             found.add(node.id)
     return found
 
@@ -759,7 +776,7 @@ class PythonAnalyzer:
         for var in typers:
             parents.setdefault(var, [(None, None)])
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        ambiguous |= _attached_as_values(tree, set(parents), roots)
+        ambiguous |= _attached_as_values(tree, top_ids, set(parents), roots)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

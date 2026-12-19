@@ -1275,3 +1275,54 @@ def test_cli_group_named_like_a_dataclass_field_keeps_its_path():
             pass
     """)
     assert [e.name for e in result.entry_points] == ["cli db migrate"]
+
+
+def test_cli_group_registered_from_a_list_or_renamed_late_stays_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+        from rootapp import app, main
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        COMMANDS = [db]
+        for cmd in COMMANDS:
+            main.add_command(cmd)
+
+        users = typer.Typer()
+        roles = typer.Typer()
+        users.add_typer(roles, name="roles")
+        for name, sub in {"users": users}.items():
+            app.add_typer(sub, name=name)
+
+        team = typer.Typer(name="team")
+        tools = typer.Typer()
+        team.add_typer(tools, name="tools")
+        team.info.name = "people"
+
+        class Plugin:
+            from helpers import schema
+
+            @schema.command()
+            def seed():
+                pass
+
+        @schema.command()
+        def show():
+            pass
+
+        @roles.command()
+        def grant():
+            pass
+
+        @tools.command()
+        def ls():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli grant", "cli ls", "cli seed", "cli show"]

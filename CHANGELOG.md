@@ -243,8 +243,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   instead of `cli list`, nested groups add every level
   (`cli hosting apps list`), and typer sub-apps added with
   `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
-  same. Commands on two groups no longer share a name or need a `-2` flow
-  id. Where the group's name can't be known for sure from the file, its
+  same, so commands on two groups usually no longer share a name or need a
+  `-2` flow id. Where the group's name can't be known for sure from the file, its
   commands keep today's `cli <name>`: a name from a variable or
   `**kwargs`, a module-level name bound more than once, a group attached
   by hand (`add_command`, a loop, `commands=[...]`), or a name that click

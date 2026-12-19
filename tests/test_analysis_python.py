@@ -785,7 +785,8 @@ def test_cli_groups_without_a_literal_name_stay_unprefixed():
     assert sorted(e.name for e in result.entry_points) == ["cli a", "cli b", "cli c", "cli d", "cli e"]
 
 
-def test_click_group_named_after_its_function_follows_click():
+def test_click_group_named_after_its_function():
+    # click 8.2+ drops a -group/-cmd ending and older click keeps it, so such a group is left out
     result = _analyze("cli.py", """
         import click as c
 
@@ -809,7 +810,7 @@ def test_click_group_named_after_its_function_follows_click():
         def add_user():
             pass
     """)
-    assert sorted(e.name for e in result.entry_points) == ["cli data export", "cli user-admin-cli add"]
+    assert sorted(e.name for e in result.entry_points) == ["cli export", "cli user-admin-cli add"]
 
 
 def test_click_group_passed_to_add_command_stays_unprefixed():
@@ -862,7 +863,7 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
             pass
 
         @cli.group(name=None)
-        def my_apps_cmd():
+        def my_apps():
             pass
 
         @cli.group(**{"name": "q"})
@@ -885,7 +886,7 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
         def c():
             pass
 
-        @my_apps_cmd.command("ls")
+        @my_apps.command("ls")
         def ls():
             pass
 
@@ -909,3 +910,75 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli kwnone c", "cli my-apps ls", "cli named b", "cli ping", "cli pong", "cli run"]
+
+
+def test_cli_group_name_bound_twice_stays_unprefixed():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        try:
+            from plugins import extra
+        except ImportError:
+            @click.group("extra")
+            def extra():
+                pass
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("admin")
+        def admin():
+            pass
+
+        admin = click.Group("standalone")
+
+        class Plugin:
+            @cli.group("plugin")
+            def tools():
+                pass
+
+        tools = click.Group("tools")
+
+        app = typer.Typer()
+        sub = typer.Typer()
+        app.add_typer(sub, name="x")
+        sub = typer.Typer()
+        old = typer.Typer(name="old")
+        app.add_typer(old)
+
+        @old.callback(name="renamed")
+        def old_main():
+            pass
+
+        @admin.command()
+        def go():
+            pass
+
+        @tools.command()
+        def use():
+            pass
+
+        @extra.command()
+        def more():
+            pass
+
+        @sub.command("ls")
+        def ls():
+            pass
+
+        @old.command("ping")
+        def ping():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli go", "cli ls", "cli more", "cli ping", "cli use"]
+
+
+def test_deep_cli_group_chain_written_child_first():
+    depth = 1500
+    lines = ["import click", ""]
+    lines += [f"@g{i - 1}.group('n{i}')\ndef g{i}():\n    pass\n" for i in range(depth, 0, -1)]
+    lines += ["@click.group()\ndef g0():\n    pass\n", f"@g{depth}.command()\ndef leaf():\n    pass\n"]
+    result = _analyze("cli.py", "\n".join(lines))
+    assert [e.name for e in result.entry_points] == [" ".join(["cli", *(f"n{i}" for i in range(1, depth + 1)), "leaf"])]

@@ -565,9 +565,9 @@ class PythonAnalyzer:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
         are the program itself. A group named by a variable or other non-literal
-        expression or maybe through `**kwargs`, one whose parent is defined
-        elsewhere, or one passed to `add_command` here is left out, so its
-        commands keep `cli <name>`.
+        expression or maybe through `**kwargs`, one bound more than once in the
+        file, one whose parent is defined elsewhere, or one passed to
+        `add_command` here is left out, so its commands keep `cli <name>`.
 
         Only this file is read: a group that another file re-attaches or renames
         (`root.add_command(apps, "x")`) keeps the name declared here for now."""
@@ -599,8 +599,9 @@ class PythonAnalyzer:
                     if pos is None and kw is None and call and any(k.arg is None for k in call.keywords):
                         name = unknown  # no explicit name, so `**kwargs` may carry one
                     if name is None:  # click's own rule for a name taken from the function
-                        left, sep, suffix = node.name.lower().replace("_", "-").rpartition("-")
-                        name = left if sep and suffix in {"command", "cmd", "group", "grp"} else f"{left}{sep}{suffix}"
+                        name = node.name.lower().replace("_", "-")
+                        if name.rpartition("-")[2] in {"command", "cmd", "group", "grp"}:
+                            name = unknown  # click 8.2+ drops this ending, older click keeps it
                     parents.setdefault(node.name, []).append((receiver, name))
             elif (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
                   and isinstance(node.value, ast.Call)
@@ -608,7 +609,36 @@ class PythonAnalyzer:
                 var = node.targets[0].id
                 name = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
                 typers[var] = unknown if var in typers else name  # bound twice: can't tell which one is used
+        # How often each module-level name is bound (function and class bodies have their own scope).
+        top: list[ast.AST] = []
+        stack: list[ast.AST] = list(tree.body)
+        while stack:
+            node = stack.pop()
+            top.append(node)
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                stack.extend(ast.iter_child_nodes(node))
+        bound: dict[str, int] = {}
+        for node in top:
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                bound[node.id] = bound.get(node.id, 0) + 1
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                bound[node.name] = bound.get(node.name, 0) + 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    as_name = alias.asname or alias.name.split(".")[0]
+                    bound[as_name] = bound.get(as_name, 0) + 1
+        top_ids = {id(node) for node in top}
+        for node in ast.walk(tree):  # a group defined in a function or class, next to a module-level name
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and id(node) not in top_ids:
+                if node.name in parents and bound.get(node.name):
+                    bound[node.name] += 1
         for node in ast.walk(tree):
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                for dec in node.decorator_list:  # typer < 0.15 also took a name from @sub.callback(...)
+                    if (isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) and dec.func.attr == "callback"
+                            and isinstance(dec.func.value, ast.Name) and dec.func.value.id in typers
+                            and (dec.args or any(k.arg in {"name", None} for k in dec.keywords))):
+                        typers[dec.func.value.id] = unknown
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_command":
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
                 if isinstance(cmd, ast.Name):  # attached (and maybe renamed) by hand: not followed here
@@ -627,27 +657,29 @@ class PythonAnalyzer:
         for var in typers:
             parents.setdefault(var, [(None, None)])
 
-        paths: dict[str, list[str]] = {}
-
-        def resolve(var: str, seen: frozenset[str]) -> list[str] | None:
-            links = parents.get(var)
-            if var in paths or var in seen or not links or len(set(links)) > 1:
-                return paths.get(var)
-            parent, name = links[0]
-            if parent is None:
-                path: list[str] | None = []
-            elif not isinstance(parent, str) or not isinstance(name, str):
-                path = None
-            else:
-                base = resolve(parent, seen | {var})
-                path = None if base is None else [*base, name]
-            if path is not None:
-                paths[var] = path
-            return path
-
+        paths: dict[str, list[str] | None] = {}
         for var in parents:
-            resolve(var, frozenset())
-        return paths
+            chain: list[str] = []  # walked child-first, without recursion: chains can be deep
+            cur = var
+            while cur not in paths:
+                links = parents.get(cur)
+                if cur in chain or not links or len(set(links)) > 1 or bound.get(cur, 0) > 1:
+                    paths[cur] = None
+                    break
+                parent, name = links[0]
+                if parent is None:
+                    paths[cur] = []
+                    break
+                if not isinstance(parent, str) or not isinstance(name, str):
+                    paths[cur] = None
+                    break
+                chain.append(cur)
+                cur = parent
+            base = paths[cur]
+            for child in reversed(chain):
+                base = None if base is None else [*base, parents[child][0][1]]
+                paths[child] = base
+        return {var: path for var, path in paths.items() if path is not None}
 
     @staticmethod
     def _include_router_mounts(tree: ast.Module, rel: str, imports: _Imports, own: dict[str, str]) -> list[Mount]:

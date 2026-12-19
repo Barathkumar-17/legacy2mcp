@@ -119,6 +119,97 @@ def _str_const(node: ast.AST | None) -> str | None:
         return node.value
     return None
 
+def _click_default_name(func_name: str) -> str | None:
+    """The name click gives a group taken from its function, or None when click
+    versions disagree (8.2+ drops a `_cmd`/`_group` ending, older click keeps it)."""
+    name = func_name.lower().replace("_", "-")
+    _, sep, suffix = name.rpartition("-")
+    return None if sep and suffix in {"command", "cmd", "group", "grp"} else name
+
+
+def _module_level_nodes(tree: ast.Module) -> list[ast.AST]:
+    """Nodes run at module level: function and class bodies have their own
+    scope, but their decorators, defaults and bases don't."""
+    top: list[ast.AST] = []
+    stack: list[ast.AST] = list(tree.body)
+    while stack:
+        node = stack.pop()
+        top.append(node)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            stack.extend([*getattr(node, "decorator_list", []), *node.args.defaults,
+                          *(d for d in node.args.kw_defaults if d)])
+        elif isinstance(node, ast.ClassDef):
+            stack.extend([*node.decorator_list, *node.bases, *node.keywords])
+        else:
+            stack.extend(ast.iter_child_nodes(node))
+    return top
+
+
+def _bound_at_top(top: list[ast.AST]) -> Counter[str]:
+    """How often each module-level name is bound (`*` counts star imports)."""
+    bound: Counter[str] = Counter()
+    for node in top:
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound[node.id] += 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound[node.name] += 1
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound[node.name] += 1
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound[node.rest] += 1
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bound[alias.asname or alias.name.split(".")[0]] += 1
+    return bound
+
+
+def _rebound_names(tree: ast.Module, top: list[ast.AST], bound: Counter[str]) -> set[str]:
+    """Module-level names that may not hold what their first binding put there:
+    bound twice, rebound through `global` or a class body, or bound before a
+    star import that may replace them."""
+    names = {name for name, count in bound.items() if count > 1}
+    star_lines = [node.lineno for node in top
+                  if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Global):
+            names.update(node.names)
+        elif isinstance(node, ast.ClassDef):
+            body: list[ast.AST] = list(node.body)
+            while body:
+                child = body.pop()
+                if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                    names.add(child.id)
+                elif not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    body.extend(ast.iter_child_nodes(child))
+        elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and star_lines
+              and max(star_lines) > node.lineno):
+            names.add(node.name)
+    if star_lines:  # a group defined in a function may shadow a name the star import brought in
+        names.add("*")
+    return names
+
+
+def _attached_as_values(tree: ast.Module, groups: set[str], roots: set[str]) -> set[str]:
+    """Groups that may be attached under a name not read here: passed as
+    `commands=`/`sources=`/`typer_instance=`, merged by a CommandCollection, or
+    (for a top group, when the file has more than one) used as any other plain value,
+    such as `for g in (db,): cli.add_command(g)`. Calling a group or reading
+    its attributes is fine."""
+    up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in groups):
+            continue
+        direct = holder = up.get(id(node))
+        plain = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
+        while isinstance(holder, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Starred)):
+            holder = up.get(id(holder))
+        attached = isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}
+        merged = isinstance(holder, ast.Call) and (dotted(holder.func) or "").endswith("CommandCollection")
+        if attached or merged or (node.id in roots and len(roots) > 1 and not plain):
+            found.add(node.id)
+    return found
+
 
 def _str_template(node: ast.AST | None) -> str | None:
     """A string literal, or an f-string with each `{...}` part shown as `{}`
@@ -564,60 +655,39 @@ class PythonAnalyzer:
         """Command path of each click group / typer app defined in this file:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
-        are the program itself. A group named by a variable or other non-literal
-        expression or maybe through `**kwargs`, one bound more than once in the
-        file, one whose parent is defined elsewhere, or one passed to
-        `add_command` here is left out, so its commands keep `cli <name>`.
+        are the program itself.
 
-        Only this file is read: a group that another file re-attaches or renames
+        Only this file is read, so a group whose name could change in a way not
+        read here is left out and its commands keep `cli <name>`: a name from a
+        variable or `**kwargs`, a module-level name bound more than once, a group
+        attached by hand (`add_command`, a loop, `commands=[...]`), or a name
+        that differs between click/typer versions. Cross-file renames aren't seen
+        yet: a group that another file re-attaches or renames
         (`root.add_command(apps, "x")`) keeps the name declared here for now."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
             return {}
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
-        typers: dict[str, object] = {}  # typer.Typer() variable -> its literal name, None, or unknown
+        typers: dict[str, object] = {}  # module-level typer.Typer() variable -> its literal name, None, or unknown
+        top = _module_level_nodes(tree)
+        top_ids = {id(node) for node in top}
+        top_bound = _bound_at_top(top)
+        ambiguous = _rebound_names(tree, top, top_bound)  # names whose group may not be the one read here
+        click_decorators = {node.targets[0].id for node in top if isinstance(node, ast.Assign)
+                            and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                            and isinstance(node.value, ast.Call)
+                            and imports.qualify(dotted(node.value.func) or "").startswith("click.")}
 
         def literal(node: ast.AST | None) -> object:
             if node is None or (isinstance(node, ast.Constant) and node.value is None):
                 return None
             return _str_const(node) or unknown
 
-        # Module-level code and how often each module-level name is bound (function
-        # and class bodies have their own scope; their decorators and defaults don't).
-        top: list[ast.AST] = []
-        stack: list[ast.AST] = list(tree.body)
-        while stack:
-            node = stack.pop()
-            top.append(node)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                stack.extend([*getattr(node, "decorator_list", []), *node.args.defaults,
-                              *(d for d in node.args.kw_defaults if d)])
-            elif isinstance(node, ast.ClassDef):
-                stack.extend([*node.decorator_list, *node.bases, *node.keywords])
-            else:
-                stack.extend(ast.iter_child_nodes(node))
-        top_ids = {id(node) for node in top}
-        bound: dict[str, int] = {}
-        star = False  # a star import may bind any name
-        for node in top:
-            names: list[str] = []
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                names = [node.id]
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                names = [node.name]
-            elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
-                names = [node.name]
-            elif isinstance(node, ast.MatchMapping) and node.rest:
-                names = [node.rest]
-            elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                star = star or any(alias.name == "*" for alias in node.names)
-                names = [alias.asname or alias.name.split(".")[0] for alias in node.names if alias.name != "*"]
-            for name in names:
-                bound[name] = bound.get(name, 0) + 1
-        for node in ast.walk(tree):  # `global x` lets a function rebind a module-level name
-            if isinstance(node, ast.Global):
-                for name in node.names:
-                    bound[name] = bound.get(name, 0) + 2
+        def is_click(dec: ast.AST) -> bool:
+            raw = dotted(dec.func if isinstance(dec, ast.Call) else dec) or ""
+            return raw in click_decorators or imports.qualify(raw).startswith("click.")
+
+        # 1. Groups from decorators, and module-level typer apps.
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for index, dec in enumerate(node.decorator_list):
@@ -625,6 +695,8 @@ class PythonAnalyzer:
                     raw = dotted(call.func if call else dec) or ""
                     if imports.qualify(raw).split(".")[-1] != "group":
                         continue
+                    if id(node) not in top_ids and (top_bound[node.name] or "*" in ambiguous):
+                        ambiguous.add(node.name)  # a group in a function or class may shadow a module-level name
                     receiver = raw.rpartition(".")[0]
                     if not receiver or imports.qualify(receiver) == "click":
                         parents.setdefault(node.name, []).append((None, None))
@@ -634,95 +706,58 @@ class PythonAnalyzer:
                     name = literal(pos if pos is not None else kw)
                     if pos is None and kw is None and call and any(k.arg is None for k in call.keywords):
                         name = unknown  # no explicit name, so `**kwargs` may carry one
-                    if name is None:  # click's own rule for a name taken from the function
-                        name = node.name.lower().replace("_", "-")
-                        left, sep, suffix = name.rpartition("-")
-                        if sep and suffix in {"command", "cmd", "group", "grp"}:
-                            name = unknown  # click 8.2+ drops this ending, older click keeps it
-                        for below in node.decorator_list[index + 1:]:  # a wrapper may change __name__
-                            if not imports.qualify(dotted(below.func if isinstance(below, ast.Call) else below)
-                                                   or "").startswith("click."):
-                                name = unknown
+                    if name is None:  # named from the function, unless a wrapper below may change __name__
+                        wrapped = not all(is_click(below) for below in node.decorator_list[index + 1:])
+                        name = unknown if wrapped else _click_default_name(node.name) or unknown
                     parents.setdefault(node.name, []).append((receiver, name))
             elif (id(node) in top_ids and isinstance(node, ast.Assign) and len(node.targets) == 1
-                  and isinstance(node.targets[0], ast.Name)
-                  and isinstance(node.value, ast.Call)
+                  and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Call)
                   and imports.qualify(dotted(node.value.func) or "") in {"typer.Typer", "typer.main.Typer"}):
-                var = node.targets[0].id
-                name = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
-                typers[var] = unknown if var in typers else name  # bound twice: can't tell which one is used
-        for node in ast.walk(tree):  # a group defined in a function or class, next to a module-level name
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and id(node) not in top_ids:
-                if node.name in parents and (bound.get(node.name) or star):
-                    bound[node.name] = bound.get(node.name, 0) + 2
-            elif isinstance(node, ast.ClassDef):  # a class body can rebind a group's name for its own decorators
-                inner: list[ast.AST] = list(node.body)
-                while inner:
-                    child = inner.pop()
-                    if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store) and child.id in parents:
-                        bound[child.id] = bound.get(child.id, 0) + 2
-                    elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        if child.name in parents:
-                            bound[child.name] = bound.get(child.name, 0) + 2
-                    else:
-                        inner.extend(ast.iter_child_nodes(child))
-            elif (isinstance(node, ast.Call) and imports.qualify(dotted(node.func) or "").endswith("CommandCollection")):
-                for name in ast.walk(node):  # merged into the parent without its own name
-                    if isinstance(name, ast.Name) and name.id in parents:
-                        bound[name.id] = bound.get(name.id, 0) + 2
-        for node in ast.walk(tree):  # typer < 0.15 also took a name from sub.callback(...)
+                typers[node.targets[0].id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"),
+                                                          None))
+        # 2. typer < 0.15 also took a name from sub.callback(...); read before add_typer below.
+        for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "callback"
                     and isinstance(node.func.value, ast.Name) and node.func.value.id in typers
                     and (node.args or any(k.arg in {"name", None} for k in node.keywords))):
                 typers[node.func.value.id] = unknown
-        for node in ast.walk(tree):  # after every callback above has been seen
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_command":
+        # 3. Groups attached by a call: add_command isn't followed, add_typer is.
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            if node.func.attr == "add_command":
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
-                if isinstance(cmd, ast.Name):  # attached (and maybe renamed) by hand: not followed here
-                    parents.setdefault(cmd.id, []).append((unknown, unknown))
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_typer"
-                    and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in typers):
-                kw = next((k for k in node.keywords if k.arg == "name"), None)
+                if isinstance(cmd, ast.Name):
+                    ambiguous.add(cmd.id)
+            elif node.func.attr == "add_typer" and node.args and isinstance(node.args[0], ast.Name):
                 var = node.args[0].id
+                if var not in typers:
+                    continue
                 if id(node) not in top_ids:  # inside a function or class, `var` may be a local
                     parents.setdefault(var, []).append((unknown, unknown))
                     continue
+                kw = next((k for k in node.keywords if k.arg == "name"), None)
                 if kw or any(k.arg is None for k in node.keywords):
                     # add_typer(name=) wins over Typer(name=); name=None merges the
                     # commands into the parent, and `**kwargs` may carry a name
                     name = literal(kw.value) if kw else unknown
                 else:
                     name = typers[var]
-                parents.setdefault(var, []).append((dotted(node.func.value) or unknown, unknown if name is None else name))
+                parents.setdefault(var, []).append((dotted(node.func.value) or unknown,
+                                                    unknown if name is None else name))
         for var in typers:
             parents.setdefault(var, [(None, None)])
-        # With more than one top group, one used as a plain value (`for g in (db,):
-        # cli.add_command(g)`, `commands=[db]`, `add_typer(typer_instance=db)`) may be
-        # attached under a name not read here, so it can't be taken as the program.
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-        star_lines = [node.lineno for node in top if isinstance(node, ast.ImportFrom)
-                      and any(alias.name == "*" for alias in node.names)]
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in roots:
-                direct = holder = up.get(id(node))
-                plain = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
-                while isinstance(holder, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Starred)):
-                    holder = up.get(id(holder))
-                attached = isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}
-                if attached or (len(roots) > 1 and not plain):
-                    bound[node.id] = bound.get(node.id, 0) + 2
-            elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in parents
-                  and any(line > node.lineno for line in star_lines)):  # a later star import may rebind it
-                bound[node.name] = bound.get(node.name, 0) + 2
+        ambiguous |= _attached_as_values(tree, set(parents), roots)
 
+        # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}
         for var in parents:
-            chain: list[str] = []  # walked child-first, without recursion: chains can be deep
+            chain: list[str] = []
             cur = var
             while cur not in paths:
                 links = parents.get(cur)
-                if cur in chain or not links or len(set(links)) > 1 or bound.get(cur, 0) > 1:
+                if cur in chain or not links or len(set(links)) > 1 or cur in ambiguous:
                     paths[cur] = None
                     break
                 parent, name = links[0]

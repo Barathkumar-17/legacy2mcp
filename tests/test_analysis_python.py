@@ -1151,3 +1151,37 @@ def test_cli_group_attached_as_a_value_stays_unprefixed():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli drain", "cli grant", "cli hidden", "cli up"]
+
+
+def test_cli_group_with_a_pass_decorator_or_a_same_named_method_keeps_its_path():
+    result = _analyze("cli.py", """
+        import click
+
+        pass_config = click.make_pass_decorator(dict, ensure=True)
+
+        class Ctx:
+            def db(self):
+                pass
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group()
+        @pass_config
+        def repo(config):
+            pass
+
+        @cli.group()
+        def db():
+            pass
+
+        @repo.command()
+        def clone():
+            pass
+
+        @db.command()
+        def migrate():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli db migrate", "cli repo clone"]

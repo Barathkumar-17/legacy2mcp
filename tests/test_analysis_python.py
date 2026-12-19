@@ -1185,3 +1185,93 @@ def test_cli_group_with_a_pass_decorator_or_a_same_named_method_keeps_its_path()
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli db migrate", "cli repo clone"]
+
+
+def test_cli_group_guards_for_cycles_imports_and_helpers():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        @click.group()
+        def cli():
+            pass
+
+        try:
+            from plugins import extra
+        except ImportError:
+            @cli.group("extra")
+            def extra():
+                pass
+
+        def group(name, **kw):
+            return cli.group(name, context_settings={"help_option_names": ["-h"]}, **kw)
+
+        @group("apps")
+        def apps():
+            pass
+
+        @apps.group("deploy")
+        def deploy():
+            pass
+
+        @cli.group("one")
+        @cli.group("two")
+        def both():
+            pass
+
+        @cli.group("jobs")
+        def jobs():
+            pass
+
+        merged = click.CommandCollection("merged", [jobs])
+
+        a = typer.Typer()
+        b = typer.Typer()
+        a.add_typer(b, name="x")
+        b.add_typer(a, name="y")
+
+        @extra.command()
+        def more():
+            pass
+
+        @deploy.command()
+        def run():
+            pass
+
+        @both.command()
+        def either():
+            pass
+
+        @jobs.command()
+        def drain():
+            pass
+
+        @b.command()
+        def loop():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli drain", "cli either", "cli loop", "cli more", "cli run"]
+
+
+def test_cli_group_named_like_a_dataclass_field_keeps_its_path():
+    result = _analyze("cli.py", """
+        import click
+        from dataclasses import dataclass
+
+        @dataclass
+        class Settings:
+            db: str = "sqlite://"
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group()
+        def db():
+            pass
+
+        @db.command()
+        def migrate():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli db migrate"]

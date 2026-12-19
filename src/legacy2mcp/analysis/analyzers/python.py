@@ -119,6 +119,7 @@ def _str_const(node: ast.AST | None) -> str | None:
         return node.value
     return None
 
+
 def _click_default_name(func_name: str) -> str | None:
     """The name click gives a group taken from its function, or None when click
     versions disagree (8.2+ drops a `_cmd`/`_group` ending, older click keeps it)."""
@@ -146,7 +147,7 @@ def _module_level_nodes(tree: ast.Module) -> list[ast.AST]:
 
 
 def _bound_at_top(top: list[ast.AST]) -> Counter[str]:
-    """How often each module-level name is bound (`*` counts star imports)."""
+    """How often each module-level name is bound."""
     bound: Counter[str] = Counter()
     for node in top:
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -159,32 +160,38 @@ def _bound_at_top(top: list[ast.AST]) -> Counter[str]:
             bound[node.rest] += 1
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
-                bound[alias.asname or alias.name.split(".")[0]] += 1
+                if alias.name != "*":
+                    bound[alias.asname or alias.name.split(".")[0]] += 1
     return bound
 
 
 def _rebound_names(tree: ast.Module, top: list[ast.AST], bound: Counter[str]) -> set[str]:
     """Module-level names that may not hold what their first binding put there:
-    bound twice, rebound through `global` or a class body, or bound before a
-    star import that may replace them."""
+    bound twice, rebound through `global`, rebound and used inside a class
+    body, or defined before a star import that may replace them. A star import
+    also adds `*`: a group defined in a function may shadow a name it brought in."""
     names = {name for name, count in bound.items() if count > 1}
     star_lines = [node.lineno for node in top
                   if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)]
     for node in ast.walk(tree):
         if isinstance(node, ast.Global):
             names.update(node.names)
-        elif isinstance(node, ast.ClassDef):
+        elif isinstance(node, ast.ClassDef):  # a field only matters if the class body also uses it
+            stored: set[str] = set()
+            used: set[str] = set()
             body: list[ast.AST] = list(node.body)
             while body:
                 child = body.pop()
-                if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
-                    names.add(child.id)
-                elif not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                if isinstance(child, ast.Name):
+                    (stored if isinstance(child.ctx, ast.Store) else used).add(child.id)
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    body.extend(getattr(child, "decorator_list", []))
+                else:
                     body.extend(ast.iter_child_nodes(child))
-        elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and star_lines
-              and max(star_lines) > node.lineno):
+            names |= stored & used
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and star_lines and max(star_lines) > node.lineno:
             names.add(node.name)
-    if star_lines:  # a group defined in a function may shadow a name the star import brought in
+    if star_lines:
         names.add("*")
     return names
 
@@ -201,12 +208,12 @@ def _attached_as_values(tree: ast.Module, groups: set[str], roots: set[str]) -> 
         if not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in groups):
             continue
         direct = holder = up.get(id(node))
-        plain = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
+        called_or_read = isinstance(direct, ast.Attribute) or (isinstance(direct, ast.Call) and direct.func is node)
         while isinstance(holder, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Starred)):
             holder = up.get(id(holder))
         attached = isinstance(holder, ast.keyword) and holder.arg in {"commands", "sources", "typer_instance"}
         merged = isinstance(holder, ast.Call) and (dotted(holder.func) or "").endswith("CommandCollection")
-        if attached or merged or (node.id in roots and len(roots) > 1 and not plain):
+        if attached or merged or (node.id in roots and len(roots) > 1 and not called_or_read):
             found.add(node.id)
     return found
 
@@ -698,8 +705,12 @@ class PythonAnalyzer:
                     if id(node) not in top_ids and (top_bound[node.name] or "*" in ambiguous):
                         ambiguous.add(node.name)  # a group in a function or class may shadow a module-level name
                     receiver = raw.rpartition(".")[0]
-                    if not receiver or imports.qualify(receiver) == "click":
+                    if (imports.qualify(receiver) == "click" if receiver
+                            else imports.qualify(raw).startswith("click.")):
                         parents.setdefault(node.name, []).append((None, None))
+                        continue
+                    if not receiver:  # a project helper named `group`: its parent isn't known
+                        parents.setdefault(node.name, []).append((unknown, unknown))
                         continue
                     pos = call.args[0] if call and call.args else None
                     kw = next((k.value for k in call.keywords if k.arg == "name"), None) if call else None
@@ -715,7 +726,7 @@ class PythonAnalyzer:
                   and imports.qualify(dotted(node.value.func) or "") in {"typer.Typer", "typer.main.Typer"}):
                 typers[node.targets[0].id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"),
                                                           None))
-        # 2. typer < 0.15 also took a name from sub.callback(...); read before add_typer below.
+        # 2. typer < 0.14 also took a name from sub.callback(...); read before add_typer below.
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "callback"
                     and isinstance(node.func.value, ast.Name) and node.func.value.id in typers

@@ -11,18 +11,44 @@ from __future__ import annotations
 
 import re
 
-from legacy2mcp.analysis.model import RISK_LEVELS, EntryPoint, RiskReason, SideEffect
+from legacy2mcp.analysis.model import (
+    INTERPOLATED_SQL_SUFFIX,
+    RISK_LEVELS,
+    EntryPoint,
+    RiskReason,
+    SideEffect,
+)
 from legacy2mcp.discovery.heuristics import looks_like_write
 
 READ_ONLY, LOW, HIGH = RISK_LEVELS
 
 DELETE_VERBS = {
-    "delete", "destroy", "remove", "deletemany", "deleteone", "delete_one", "delete_many", "del", "truncate",
-    "drop", "findbyidanddelete", "findoneanddelete", "find_one_and_delete", "unlink", "unlinksync", "rm",
-    "rmsync", "rmtree", "rmdir", "rmdirsync", "bulk_delete",
+    "delete",
+    "destroy",
+    "remove",
+    "deletemany",
+    "deleteone",
+    "delete_one",
+    "delete_many",
+    "del",
+    "truncate",
+    "drop",
+    "delete_all",
+    "findbyidanddelete",
+    "findoneanddelete",
+    "find_one_and_delete",
+    "unlink",
+    "unlinksync",
+    "rm",
+    "rmsync",
+    "rmtree",
+    "rmdir",
+    "rmdirsync",
+    "bulk_delete",
 }
 _AUTH_MIDDLEWARE_RE = re.compile(
-    r"(auth|login|jwt|token|permission|session|protect|guard|require_?user|verify|passport|current_user|admin)",
+    r"(auth|login|jwt|token|permission|session|protect|guard|require_?user|verify|passport|current_user|admin"
+    r"|secured)",
     re.IGNORECASE,
 )
 # Decorators/middleware that switch authentication *off* or aren't about it:
@@ -42,20 +68,43 @@ def _middleware_name(qualified: str) -> str:
     return name
 
 
+# The CFML app-wide gate, as _apply_cfml_application_guard() writes it:
+# "<directory>/Application.cfc::onRequestStart". Only that marker counts; a
+# middleware that merely has "onRequest" in its name is not authentication.
+_CFML_APPLICATION_GUARD_RE = re.compile(r"(^|/)Application\.cfc::onRequest(Start)?$")
+
+
 def is_auth_middleware(qualified: str) -> bool:
+    if _CFML_APPLICATION_GUARD_RE.search(qualified):
+        # CFML: Application.cfc's per-request prelude runs before every page, so
+        # a login check in onRequestStart/onRequest is the app-wide gate.
+        return True
     name = _middleware_name(qualified)
     return bool(_AUTH_MIDDLEWARE_RE.search(name)) and not _NOT_AUTH_MIDDLEWARE_RE.search(name)
+
+
 _HTTP_WRITE_METHODS = {"POST", "PUT", "PATCH"}
 # Routes that are public by design: asking them to require authentication is wrong advice.
 PUBLIC_AUTH_ROUTE_RE = re.compile(
     r"/(login|logout|signin|sign-in|signup|sign-up|register|forgot[-_]?password|reset[-_]?password\w*|"
-    r"password[-_]?reset|oauth|callback|verify[-_]?email|confirm)(/|$|\{)", re.IGNORECASE)
+    r"password[-_]?reset|oauth|callback|verify[-_]?email|confirm)(/|$|\{)",
+    re.IGNORECASE,
+)
 
 
 # Auth reads that verify the *caller* (a token or session), as opposed to a
 # credential check that is itself the login (check_password, bcrypt.compare).
-CALLER_AUTH_VERBS = {"verify", "decode", "get_jwt_identity", "verify_jwt_in_request", "getServerSession",
-                     "getSession", "auth", "currentUser", "requireAuth"}
+CALLER_AUTH_VERBS = {
+    "verify",
+    "decode",
+    "get_jwt_identity",
+    "verify_jwt_in_request",
+    "getServerSession",
+    "getSession",
+    "auth",
+    "currentUser",
+    "requireAuth",
+}
 
 
 def verifies_caller(effect: SideEffect) -> bool:
@@ -67,8 +116,31 @@ def max_level(*levels: str) -> str:
     return max(ranked, key=RISK_LEVELS.index) if ranked else READ_ONLY
 
 
+def sql_verb(effect: SideEffect) -> str:
+    """The SQL verb of a db effect, without the interpolation marker."""
+    verb = effect.verb
+    if verb.endswith(INTERPOLATED_SQL_SUFFIX):
+        return verb[: -len(INTERPOLATED_SQL_SUFFIX)]
+    return verb
+
+
 def is_delete(effect: SideEffect) -> bool:
-    return effect.verb.lower() in DELETE_VERBS
+    return sql_verb(effect).lower() in DELETE_VERBS
+
+
+def effect_notes(effect: SideEffect, resource_label: str = "") -> list[tuple[str, str]]:
+    """Advisory reasons for one side effect. An "info" reason never raises a
+    flow's risk level, so this is where a shape worth a human's look is
+    reported without turning a read into a write."""
+    notes: list[tuple[str, str]] = []
+    if effect.kind == "db" and effect.verb.endswith(INTERPOLATED_SQL_SUFFIX):
+        target = resource_label or effect.detail or "the database"
+        notes.append((
+            "info",
+            f"builds SQL on {target} by interpolating #variables# without <cfqueryparam>;"
+            " verify it cannot be injected",
+        ))
+    return notes
 
 
 def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, str | None]:
@@ -91,6 +163,14 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
         return HIGH, f"sends data to an external service ({target})"
     if kind == "db":
         if op == "unknown":
+            if effect.verb == "select for update":
+                return LOW, "locks database rows (SELECT FOR UPDATE)"
+            if effect.verb == "execute immediate":
+                return LOW, "runs dynamic SQL (EXECUTE IMMEDIATE); verify its effects"
+            if effect.verb == "unresolved source":
+                return LOW, "PL/SQL source could not be resolved; verify its effects"
+            if effect.verb == "stored procedure":
+                return LOW, f"calls stored procedure {target}; its effects are not visible here"
             return LOW, "runs SQL that couldn't be classified as read or write"
         if is_delete(effect):
             return HIGH, f"deletes {target} records"
@@ -114,7 +194,11 @@ def entry_reasons(entry: EntryPoint, level_so_far: str, handler_name: str) -> li
         if entry.method == "DELETE":
             reasons.append(RiskReason(HIGH, "HTTP DELETE endpoint", where))
         elif entry.method in _HTTP_WRITE_METHODS and level_so_far == READ_ONLY:
-            reasons.append(RiskReason(LOW, f"{entry.method} endpoint, but no write was detected -- verify", where))
+            reasons.append(
+                RiskReason(
+                    LOW, f"{entry.method} endpoint, but no write was detected -- verify", where
+                )
+            )
     if level_so_far == READ_ONLY and looks_like_write(handler_name.split(".")[-1].strip("<>")):
         reasons.append(RiskReason(LOW, f"handler name suggests a write ({handler_name})", where))
     return reasons

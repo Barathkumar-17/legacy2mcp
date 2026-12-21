@@ -1,0 +1,82 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing Kafka topics to an AI agent as an MCP
+# server.
+#
+# The model never names a topic: each topic listed below gets fixed tools,
+#   <id>_peek_<topic>     read-only: returns the newest max_messages messages
+#                         without committing anything, so no consumer group
+#                         moves
+#   <id>_publish_<topic>  a write: sends one JSON message, and only exists
+#                         when allow_write_operations is true
+# ("orders.events" becomes "orders_events" in a tool name).
+#
+#     pip install "legacy2mcp[kafka]"
+#     export ORDERS_KAFKA_BOOTSTRAP='kafka-1.internal:9093,kafka-2.internal:9093'
+#     export KAFKA_USER=svc-orders
+#     export KAFKA_PASSWORD='...'
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+#
+# The adapter never creates a topic: create orders.events on the cluster first.
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: orders_kafka
+    type: queue
+    enabled: true
+    config:
+      broker: kafka
+
+      # Bootstrap servers (host:port[,host:port]), read from this environment
+      # variable on every call -- never put them in this file.
+      url_env: ORDERS_KAFKA_BOOTSTRAP
+
+      # PLAINTEXT (the default), SSL, SASL_PLAINTEXT or SASL_SSL. With a SASL_*
+      # protocol, sasl_mechanism and both credential env vars are required;
+      # without one they are refused. Drop these four lines for PLAINTEXT.
+      security_protocol: SASL_SSL
+      sasl_mechanism: SCRAM-SHA-512    # or PLAIN, SCRAM-SHA-256
+      user_env: KAFKA_USER
+      password_env: KAFKA_PASSWORD
+
+      # Publishing is a write. Keep this false until you've reviewed which
+      # topics an agent should be able to send to.
+      allow_write_operations: false
+
+      # Socket and connect timeout, the longest one peek may run, and how
+      # long a publish waits for the brokers to acknowledge (acks=all).
+      timeout_seconds: 5
+
+      # Largest message a publish may send; a longer peeked body is cut
+      # short and flagged body_truncated.
+      max_body_bytes: 65536
+
+      # Same shape as a `legacy2mcp discover --queue-config` file; each name
+      # is a topic.
+      queues:
+        - name: orders.events
+          description: Order status changes.
+          direction: both          # read -> peek, write -> publish, both -> both
+          max_messages: 10         # most messages one peek returns
+          fields:                  # the publish tool's arguments
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+
+        # A peek moves no consumer group and leaves every message on the
+        # topic, so it needs no special care here. Set peek: false to drop a
+        # topic's peek tool while keeping its publish tool, or use
+        # direction: write for a topic an agent should only ever send to.
+        - name: payments.commands
+          direction: write
+          fields:
+            - { name: paymentId, type: string, required: true }
+            - { name: amount, type: number, required: true }
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

@@ -16,11 +16,24 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 from legacy2mcp.analysis.graph.resolve import Resolver
-from legacy2mcp.analysis.model import CallEdge, DataEdge, Graph, Module, ModuleEdge, Resource, SideEffect
+from legacy2mcp.analysis.model import (
+    CallEdge,
+    DataEdge,
+    Graph,
+    Module,
+    ModuleEdge,
+    Resource,
+    SideEffect,
+)
 
 _KIND_LABEL = {
-    "db": "database", "http_out": "external HTTP", "email": "email", "payment": "payments",
-    "queue": "queue", "file": "filesystem", "auth": "auth / credentials",
+    "db": "database",
+    "http_out": "external HTTP",
+    "email": "email",
+    "payment": "payments",
+    "queue": "queue",
+    "file": "filesystem",
+    "auth": "auth / credentials",
 }
 
 
@@ -29,13 +42,20 @@ def resource_for(effect: SideEffect) -> Resource:
     if kind == "http_out":
         if detail.startswith("/"):
             return Resource(id="http:self", kind=kind, label="own API (relative URL)")
-        host = urlparse(detail).netloc if "://" in detail else ""
+        # A malformed authority (a bad IPv6 literal like "[::1/", or characters
+        # invalid under NFKC normalization) must not abort the whole analysis.
+        try:
+            host = urlparse(detail).netloc if "://" in detail else ""
+        except ValueError:
+            host = ""
         key = host or "external"
         return Resource(id=f"http:{key}", kind=kind, label=host or _KIND_LABEL[kind])
     if kind in ("email", "auth"):
         return Resource(id=kind, kind=kind, label=_KIND_LABEL[kind])
     if kind == "file":
-        return Resource(id=f"file:{detail}" if detail else "file", kind=kind, label=detail or _KIND_LABEL[kind])
+        return Resource(
+            id=f"file:{detail}" if detail else "file", kind=kind, label=detail or _KIND_LABEL[kind]
+        )
     if detail:
         return Resource(id=f"{kind}:{detail}", kind=kind, label=detail)
     return Resource(id=kind, kind=kind, label=_KIND_LABEL.get(kind, kind))
@@ -57,7 +77,10 @@ def build_graph(modules: list[Module], resolver: Resolver | None = None) -> Grap
     for m in modules:
         for f in m.functions:
             source = f"{m.path}::{f.qualname}"
-            for call in f.calls:
+            # The Elixir analyzer keys call sites by `callee/arity` while
+            # keeping `Function.calls` as the source-level names for display.
+            calls = sorted(f.call_sites) if m.language == "elixir" else f.calls
+            for call in calls:
                 target = resolver.function(call, m, f.qualname)
                 if target is not None:
                     if target != source:
@@ -85,8 +108,14 @@ def build_graph(modules: list[Module], resolver: Resolver | None = None) -> Grap
                 module_edges.setdefault((m.path, mod.path), set()).add(alias)
 
     return Graph(
-        call_edges=[CallEdge(source=s, target=t, kind=k, line=line) for (s, t, k), line in sorted(call_edges.items())],
-        module_edges=[ModuleEdge(source=s, target=t, names=sorted(n)) for (s, t), n in sorted(module_edges.items())],
+        call_edges=[
+            CallEdge(source=s, target=t, kind=k, line=line)
+            for (s, t, k), line in sorted(call_edges.items())
+        ],
+        module_edges=[
+            ModuleEdge(source=s, target=t, names=sorted(n))
+            for (s, t), n in sorted(module_edges.items())
+        ],
         resources=sorted(resources.values(), key=lambda r: r.id),
         data_edges=[DataEdge(function=f, resource=r, op=o) for f, r, o in sorted(data_edges)],
         stats={

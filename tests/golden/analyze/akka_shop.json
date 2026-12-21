@@ -1,0 +1,1885 @@
+{
+  "schema_version": "1",
+  "project": "akka_shop",
+  "summary": {
+    "files": 6,
+    "lines": 152,
+    "languages": {
+      "scala": {
+        "files": 6,
+        "lines": 152
+      }
+    },
+    "frameworks": [
+      "akka-http",
+      "pekko-http"
+    ],
+    "entry_points": 7,
+    "functions": 16,
+    "side_effects": {
+      "db": 5,
+      "email": 1,
+      "queue": 1
+    },
+    "flows": 7,
+    "risk": {
+      "read_only": 2,
+      "low_risk_write": 2,
+      "high_risk": 3
+    }
+  },
+  "scan": {
+    "included_files": 6,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "build.sbt",
+      "language": "scala",
+      "name": "build",
+      "lines": 13,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/scala/com/shop/api/AdminRoutes.scala",
+      "language": "scala",
+      "name": "com.shop.api.AdminRoutes",
+      "lines": 28,
+      "imports": {
+        "ExecutionContext": "scala.concurrent.ExecutionContext",
+        "Notifier": "com.shop.service.Notifier",
+        "OrderRepository": "com.shop.repo.OrderRepository",
+        "Route": "org.apache.pekko.http.scaladsl.server.Route"
+      },
+      "exports": {
+        "AdminRoutes": "AdminRoutes"
+      },
+      "functions": [
+        {
+          "qualname": "<DELETE /admin/orders/{id}>",
+          "line": 15,
+          "end_line": 17,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": "path"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "complete",
+            "com.shop.repo.OrderRepository.purge"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "complete": 16,
+            "com.shop.repo.OrderRepository.purge": 16
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /admin/digest>",
+          "line": 20,
+          "end_line": 24,
+          "params": [
+            {
+              "name": "email",
+              "type": null,
+              "required": true,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "parameter",
+            "complete",
+            "com.shop.service.Notifier.digest"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "parameter": 21,
+            "complete": 22,
+            "com.shop.service.Notifier.digest": 22
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminRoutes",
+          "line": 9,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/scala/com/shop/api/OrderRoutes.scala",
+      "language": "scala",
+      "name": "com.shop.api.OrderRoutes",
+      "lines": 61,
+      "imports": {
+        "Credentials": "akka.http.scaladsl.server.directives.Credentials",
+        "ExecutionContext": "scala.concurrent.ExecutionContext",
+        "Notifier": "com.shop.service.Notifier",
+        "OrderRepository": "com.shop.repo.OrderRepository",
+        "OrderRequest": "com.shop.model.OrderRequest",
+        "Route": "akka.http.scaladsl.server.Route",
+        "UUID": "java.util.UUID"
+      },
+      "exports": {
+        "OrderRoutes": "OrderRoutes",
+        "authenticator": "OrderRoutes.authenticator",
+        "tokenAuthenticator": "OrderRoutes.tokenAuthenticator"
+      },
+      "functions": [
+        {
+          "qualname": "OrderRoutes.authenticator",
+          "line": 14,
+          "end_line": 20,
+          "params": [
+            {
+              "name": "credentials",
+              "type": "Credentials",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Some"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Some": 16
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderRoutes.tokenAuthenticator",
+          "line": 20,
+          "end_line": 23,
+          "params": [
+            {
+              "name": "token",
+              "type": "String",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Some"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Some": 21
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /orders/{id}>",
+          "line": 27,
+          "end_line": 29,
+          "params": [
+            {
+              "name": "id",
+              "type": "UUID",
+              "required": true,
+              "location": "path"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "complete",
+            "com.shop.repo.OrderRepository.find"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "complete": 28,
+            "com.shop.repo.OrderRepository.find": 28
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /orders>",
+          "line": 32,
+          "end_line": 36,
+          "params": [
+            {
+              "name": "body",
+              "type": "OrderRequest",
+              "required": true,
+              "location": "body"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "entity",
+            "complete",
+            "com.shop.repo.OrderRepository.create"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "entity": 33,
+            "complete": 34,
+            "com.shop.repo.OrderRepository.create": 34
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<DELETE /orders/{id}/cancel>",
+          "line": 40,
+          "end_line": 42,
+          "params": [
+            {
+              "name": "id",
+              "type": "UUID",
+              "required": true,
+              "location": "path"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "complete",
+            "com.shop.repo.OrderRepository.cancel"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "complete": 41,
+            "com.shop.repo.OrderRepository.cancel": 41
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /admin/orders>",
+          "line": 49,
+          "end_line": 51,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "complete",
+            "com.shop.repo.OrderRepository.all"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "complete": 50,
+            "com.shop.repo.OrderRepository.all": 50
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /notifications/{channel}>",
+          "line": 55,
+          "end_line": 59,
+          "params": [
+            {
+              "name": "channel",
+              "type": "String",
+              "required": true,
+              "location": "path"
+            },
+            {
+              "name": "body",
+              "type": "OrderRequest",
+              "required": true,
+              "location": "body"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "entity",
+            "complete",
+            "com.shop.service.Notifier.notify"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "entity": 56,
+            "complete": 57,
+            "com.shop.service.Notifier.notify": 57
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderRoutes",
+          "line": 12,
+          "bases": [],
+          "methods": [
+            "authenticator",
+            "tokenAuthenticator"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/scala/com/shop/model/Order.scala",
+      "language": "scala",
+      "name": "com.shop.model.Order",
+      "lines": 5,
+      "imports": {},
+      "exports": {
+        "Order": "Order",
+        "OrderRequest": "OrderRequest"
+      },
+      "functions": [],
+      "classes": [
+        {
+          "name": "Order",
+          "line": 3,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        },
+        {
+          "name": "OrderRequest",
+          "line": 5,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/scala/com/shop/repo/OrderRepository.scala",
+      "language": "scala",
+      "name": "com.shop.repo.OrderRepository",
+      "lines": 26,
+      "imports": {
+        "ExecutionContext": "scala.concurrent.ExecutionContext",
+        "Future": "scala.concurrent.Future",
+        "Order": "com.shop.model.Order",
+        "OrderRequest": "com.shop.model.OrderRequest"
+      },
+      "exports": {
+        "OrderRepository": "OrderRepository",
+        "all": "OrderRepository.all",
+        "cancel": "OrderRepository.cancel",
+        "create": "OrderRepository.create",
+        "find": "OrderRepository.find",
+        "purge": "OrderRepository.purge"
+      },
+      "functions": [
+        {
+          "qualname": "OrderRepository.find",
+          "line": 11,
+          "end_line": 14,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "query.option.transact"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "query.option.transact",
+              "line": 12,
+              "detail": "orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "query.option.transact": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderRepository.all",
+          "line": 14,
+          "end_line": 17,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "query.to.transact"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "query.to.transact",
+              "line": 15,
+              "detail": "orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "query.to.transact": 15
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderRepository.create",
+          "line": 17,
+          "end_line": 21,
+          "params": [
+            {
+              "name": "request",
+              "type": "OrderRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "update.run.transact"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "update.run.transact",
+              "line": 18,
+              "detail": "orders",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "update.run.transact": 18
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderRepository.cancel",
+          "line": 21,
+          "end_line": 24,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "update.run.transact"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "update.run.transact",
+              "line": 22,
+              "detail": "orders",
+              "verb": "UPDATE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "update.run.transact": 22
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderRepository.purge",
+          "line": 24,
+          "end_line": 26,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "ctx.run",
+            "quote",
+            "query.filter",
+            "lift"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "ctx.run",
+              "line": 25,
+              "detail": "Order",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "ctx.run": 25,
+            "quote": 25,
+            "query.filter": 25,
+            "lift": 25
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderRepository",
+          "line": 9,
+          "bases": [],
+          "methods": [
+            "find",
+            "all",
+            "create",
+            "cancel",
+            "purge"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/scala/com/shop/service/Notifier.scala",
+      "language": "scala",
+      "name": "com.shop.service.Notifier",
+      "lines": 19,
+      "imports": {
+        "Email": "play.api.libs.mailer.Email",
+        "ExecutionContext": "scala.concurrent.ExecutionContext",
+        "Future": "scala.concurrent.Future",
+        "KafkaProducer": "org.apache.kafka.clients.producer.KafkaProducer",
+        "MailerClient": "play.api.libs.mailer.MailerClient",
+        "OrderRequest": "com.shop.model.OrderRequest",
+        "ProducerRecord": "org.apache.kafka.clients.producer.ProducerRecord"
+      },
+      "exports": {
+        "Notifier": "Notifier",
+        "digest": "Notifier.digest",
+        "notify": "Notifier.notify"
+      },
+      "functions": [
+        {
+          "qualname": "Notifier.notify",
+          "line": 10,
+          "end_line": 13,
+          "params": [
+            {
+              "name": "channel",
+              "type": "String",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "request",
+              "type": "OrderRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "producer.send",
+            "scala.concurrent.Future.successful"
+          ],
+          "side_effects": [
+            {
+              "kind": "queue",
+              "op": "write",
+              "call": "producer.send",
+              "line": 11,
+              "detail": "order-events",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "producer.send": 11,
+            "scala.concurrent.Future.successful": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Notifier.digest",
+          "line": 15,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "email",
+              "type": "String",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "mailer.send",
+            "play.api.libs.mailer.Email",
+            "Seq",
+            "scala.concurrent.Future.successful"
+          ],
+          "side_effects": [
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "mailer.send",
+              "line": 16,
+              "detail": "",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "mailer.send": 16,
+            "play.api.libs.mailer.Email": 16,
+            "Seq": 16,
+            "scala.concurrent.Future.successful": 17
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Notifier",
+          "line": 8,
+          "bases": [],
+          "methods": [
+            "notify",
+            "digest"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "pekko-http",
+      "handler": "src/main/scala/com/shop/api/AdminRoutes.scala::<POST /admin/digest>",
+      "file": "src/main/scala/com/shop/api/AdminRoutes.scala",
+      "line": 20,
+      "name": "POST /admin/digest",
+      "method": "POST",
+      "path": "/admin/digest",
+      "params": [
+        {
+          "name": "email",
+          "type": null,
+          "required": true,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "akka-http",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /admin/orders>",
+      "file": "src/main/scala/com/shop/api/OrderRoutes.scala",
+      "line": 49,
+      "name": "GET /admin/orders",
+      "method": "GET",
+      "path": "/admin/orders",
+      "params": [],
+      "middleware": [
+        "authenticateBasic"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "pekko-http",
+      "handler": "src/main/scala/com/shop/api/AdminRoutes.scala::<DELETE /admin/orders/{id}>",
+      "file": "src/main/scala/com/shop/api/AdminRoutes.scala",
+      "line": 15,
+      "name": "DELETE /admin/orders/{id}",
+      "method": "DELETE",
+      "path": "/admin/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "akka-http",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /notifications/{channel}>",
+      "file": "src/main/scala/com/shop/api/OrderRoutes.scala",
+      "line": 55,
+      "name": "POST /notifications/{channel}",
+      "method": "POST",
+      "path": "/notifications/{channel}",
+      "params": [
+        {
+          "name": "channel",
+          "type": "String",
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "body",
+          "type": "OrderRequest",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "akka-http",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /orders>",
+      "file": "src/main/scala/com/shop/api/OrderRoutes.scala",
+      "line": 32,
+      "name": "POST /orders",
+      "method": "POST",
+      "path": "/orders",
+      "params": [
+        {
+          "name": "body",
+          "type": "OrderRequest",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "akka-http",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /orders/{id}>",
+      "file": "src/main/scala/com/shop/api/OrderRoutes.scala",
+      "line": 27,
+      "name": "GET /orders/{id}",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "akka-http",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<DELETE /orders/{id}/cancel>",
+      "file": "src/main/scala/com/shop/api/OrderRoutes.scala",
+      "line": 40,
+      "name": "DELETE /orders/{id}/cancel",
+      "method": "DELETE",
+      "path": "/orders/{id}/cancel",
+      "params": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "authenticateOAuth2"
+      ]
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "src/main/scala/com/shop/api/AdminRoutes.scala::<DELETE /admin/orders/{id}>",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.purge",
+        "kind": "call",
+        "line": 16
+      },
+      {
+        "source": "src/main/scala/com/shop/api/AdminRoutes.scala::<POST /admin/digest>",
+        "target": "src/main/scala/com/shop/service/Notifier.scala::Notifier.digest",
+        "kind": "call",
+        "line": 22
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala::<DELETE /orders/{id}/cancel>",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.cancel",
+        "kind": "call",
+        "line": 41
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /admin/orders>",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.all",
+        "kind": "call",
+        "line": 50
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /orders/{id}>",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.find",
+        "kind": "call",
+        "line": 28
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /notifications/{channel}>",
+        "target": "src/main/scala/com/shop/service/Notifier.scala::Notifier.notify",
+        "kind": "call",
+        "line": 57
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /orders>",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.create",
+        "kind": "call",
+        "line": 34
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "src/main/scala/com/shop/api/AdminRoutes.scala",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala",
+        "names": [
+          "OrderRepository"
+        ]
+      },
+      {
+        "source": "src/main/scala/com/shop/api/AdminRoutes.scala",
+        "target": "src/main/scala/com/shop/service/Notifier.scala",
+        "names": [
+          "Notifier"
+        ]
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala",
+        "target": "src/main/scala/com/shop/repo/OrderRepository.scala",
+        "names": [
+          "OrderRepository"
+        ]
+      },
+      {
+        "source": "src/main/scala/com/shop/api/OrderRoutes.scala",
+        "target": "src/main/scala/com/shop/service/Notifier.scala",
+        "names": [
+          "Notifier"
+        ]
+      },
+      {
+        "source": "src/main/scala/com/shop/repo/OrderRepository.scala",
+        "target": "src/main/scala/com/shop/model/Order.scala",
+        "names": [
+          "Order"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "db:Order",
+        "kind": "db",
+        "label": "Order"
+      },
+      {
+        "id": "db:orders",
+        "kind": "db",
+        "label": "orders"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "queue:order-events",
+        "kind": "queue",
+        "label": "order-events"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.all",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.cancel",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.create",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.find",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.purge",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "src/main/scala/com/shop/service/Notifier.scala::Notifier.digest",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "src/main/scala/com/shop/service/Notifier.scala::Notifier.notify",
+        "resource": "queue:order-events",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 7,
+      "unresolved_calls": 26,
+      "external_packages": [
+        "akka",
+        "com",
+        "java",
+        "org",
+        "play",
+        "scala"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "post-admin-digest",
+      "name": "POST /admin/digest",
+      "entry_kind": "http_route",
+      "entry_name": "POST /admin/digest",
+      "handler": "src/main/scala/com/shop/api/AdminRoutes.scala::<POST /admin/digest>",
+      "framework": "pekko-http",
+      "method": "POST",
+      "path": "/admin/digest",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/AdminRoutes.scala::<POST /admin/digest>",
+          "line": 20,
+          "label": "POST /admin/digest -> <POST /admin/digest>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/service/Notifier.scala::Notifier.digest",
+          "line": 22,
+          "label": "calls Notifier.digest",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/service/Notifier.scala::Notifier.digest",
+          "line": 16,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/AdminRoutes.scala::<POST /admin/digest>",
+        "src/main/scala/com/shop/service/Notifier.scala::Notifier.digest"
+      ],
+      "resources": [
+        {
+          "resource": "email",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "src/main/scala/com/shop/service/Notifier.scala:16"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "src/main/scala/com/shop/api/AdminRoutes.scala:20"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-admin-orders",
+      "name": "GET /admin/orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/orders",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /admin/orders>",
+      "framework": "akka-http",
+      "method": "GET",
+      "path": "/admin/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /admin/orders>",
+          "line": 49,
+          "label": "GET /admin/orders -> <GET /admin/orders>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.all",
+          "line": 50,
+          "label": "calls OrderRepository.all",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.all",
+          "line": 15,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /admin/orders>",
+        "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.all"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticateBasic"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "delete-admin-orders-id",
+      "name": "DELETE /admin/orders/{id}",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /admin/orders/{id}",
+      "handler": "src/main/scala/com/shop/api/AdminRoutes.scala::<DELETE /admin/orders/{id}>",
+      "framework": "pekko-http",
+      "method": "DELETE",
+      "path": "/admin/orders/{id}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/AdminRoutes.scala::<DELETE /admin/orders/{id}>",
+          "line": 15,
+          "label": "DELETE /admin/orders/{id} -> <DELETE /admin/orders/{id}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.purge",
+          "line": 16,
+          "label": "calls OrderRepository.purge",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.purge",
+          "line": 25,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/AdminRoutes.scala::<DELETE /admin/orders/{id}>",
+        "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.purge"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes Order records",
+          "where": "src/main/scala/com/shop/repo/OrderRepository.scala:25"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "src/main/scala/com/shop/api/AdminRoutes.scala:15"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "src/main/scala/com/shop/api/AdminRoutes.scala:15"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-notifications-channel",
+      "name": "POST /notifications/{channel}",
+      "entry_kind": "http_route",
+      "entry_name": "POST /notifications/{channel}",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /notifications/{channel}>",
+      "framework": "akka-http",
+      "method": "POST",
+      "path": "/notifications/{channel}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /notifications/{channel}>",
+          "line": 55,
+          "label": "POST /notifications/{channel} -> <POST /notifications/{channel}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/service/Notifier.scala::Notifier.notify",
+          "line": 57,
+          "label": "calls Notifier.notify",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/service/Notifier.scala::Notifier.notify",
+          "line": 11,
+          "label": "enqueues to order-events",
+          "effect_kind": "queue",
+          "op": "write",
+          "resource": "queue:order-events",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /notifications/{channel}>",
+        "src/main/scala/com/shop/service/Notifier.scala::Notifier.notify"
+      ],
+      "resources": [
+        {
+          "resource": "queue:order-events",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "enqueues background work (order-events)",
+          "where": "src/main/scala/com/shop/service/Notifier.scala:11"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "src/main/scala/com/shop/api/OrderRoutes.scala:55"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-orders",
+      "name": "POST /orders",
+      "entry_kind": "http_route",
+      "entry_name": "POST /orders",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /orders>",
+      "framework": "akka-http",
+      "method": "POST",
+      "path": "/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /orders>",
+          "line": 32,
+          "label": "POST /orders -> <POST /orders>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.create",
+          "line": 34,
+          "label": "calls OrderRepository.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.create",
+          "line": 18,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/OrderRoutes.scala::<POST /orders>",
+        "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.create"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes orders",
+          "where": "src/main/scala/com/shop/repo/OrderRepository.scala:18"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "src/main/scala/com/shop/api/OrderRoutes.scala:32"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-orders-id",
+      "name": "GET /orders/{id}",
+      "entry_kind": "http_route",
+      "entry_name": "GET /orders/{id}",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /orders/{id}>",
+      "framework": "akka-http",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /orders/{id}>",
+          "line": 27,
+          "label": "GET /orders/{id} -> <GET /orders/{id}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.find",
+          "line": 28,
+          "label": "calls OrderRepository.find",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.find",
+          "line": 12,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/OrderRoutes.scala::<GET /orders/{id}>",
+        "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.find"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "delete-orders-id-cancel",
+      "name": "DELETE /orders/{id}/cancel",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /orders/{id}/cancel",
+      "handler": "src/main/scala/com/shop/api/OrderRoutes.scala::<DELETE /orders/{id}/cancel>",
+      "framework": "akka-http",
+      "method": "DELETE",
+      "path": "/orders/{id}/cancel",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/scala/com/shop/api/OrderRoutes.scala::<DELETE /orders/{id}/cancel>",
+          "line": 40,
+          "label": "DELETE /orders/{id}/cancel -> <DELETE /orders/{id}/cancel>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.cancel",
+          "line": 41,
+          "label": "calls OrderRepository.cancel",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.cancel",
+          "line": 22,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/scala/com/shop/api/OrderRoutes.scala::<DELETE /orders/{id}/cancel>",
+        "src/main/scala/com/shop/repo/OrderRepository.scala::OrderRepository.cancel"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes orders",
+          "where": "src/main/scala/com/shop/repo/OrderRepository.scala:22"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "src/main/scala/com/shop/api/OrderRoutes.scala:40"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "authenticateOAuth2"
+      ],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "digest_admin",
+      "flow_id": "post-admin-digest",
+      "description": "POST /admin/digest. Changes email.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/admin/digest",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "email"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "list_admin_orders",
+      "flow_id": "get-admin-orders",
+      "description": "GET /admin/orders. Reads orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_admin_orders_by_id",
+      "flow_id": "delete-admin-orders-id",
+      "description": "DELETE /admin/orders/{id}. Changes Order.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/admin/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "create_notifications_by_channel",
+      "flow_id": "post-notifications-channel",
+      "description": "POST /notifications/{channel}. Changes order-events.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/notifications/{channel}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "body": {
+            "type": "object",
+            "description": "OrderRequest (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "channel",
+          "body"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "create_orders",
+      "flow_id": "post-orders",
+      "description": "POST /orders. Changes orders.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "object",
+            "description": "OrderRequest (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_orders_by_id",
+      "flow_id": "get-orders-id",
+      "description": "GET /orders/{id}. Reads orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "object",
+            "description": "UUID (structure not inferred -- review); URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_orders_by_id_cancel",
+      "flow_id": "delete-orders-id-cancel",
+      "description": "DELETE /orders/{id}/cancel. Changes orders.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/orders/{id}/cancel",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "object",
+            "description": "UUID (structure not inferred -- review); URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 5 tools; 3 change data and need approval.",
+        "domain": "orders",
+        "flows": [
+          "delete-admin-orders-id",
+          "delete-orders-id-cancel",
+          "get-admin-orders",
+          "get-orders-id",
+          "post-orders"
+        ],
+        "tool_flows": [
+          "delete-admin-orders-id",
+          "delete-orders-id-cancel",
+          "get-admin-orders",
+          "get-orders-id",
+          "post-orders"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "digest-agent",
+        "name": "Digest agent",
+        "role": "specialist",
+        "description": "Handles digest requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "digest",
+        "flows": [
+          "post-admin-digest"
+        ],
+        "tool_flows": [
+          "post-admin-digest"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "notifications-agent",
+        "name": "Notifications agent",
+        "role": "specialist",
+        "description": "Handles notifications requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "notifications",
+        "flows": [
+          "post-notifications-channel"
+        ],
+        "tool_flows": [
+          "post-notifications-channel"
+        ],
+        "risk": "low_risk_write"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-admin-orders-id",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "deletes Order records"
+      },
+      {
+        "flow_id": "delete-orders-id-cancel",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "HTTP DELETE endpoint"
+      },
+      {
+        "flow_id": "post-orders",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes orders"
+      },
+      {
+        "flow_id": "post-admin-digest",
+        "agent": "digest-agent",
+        "level": "human",
+        "reason": "sends email outside the system"
+      },
+      {
+        "flow_id": "post-notifications-channel",
+        "agent": "notifications-agent",
+        "level": "policy",
+        "reason": "enqueues background work (order-events)"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-admin-orders",
+        "get-orders-id"
+      ],
+      "evidence": [
+        "GET /admin/orders: order",
+        "GET /orders/{id}: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 2 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-admin-orders",
+          "get-orders-id"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 2 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-notifications-channel",
+          "post-orders"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 4 write flow(s) that showed none",
+          "Write explicit body schemas for 4 tool(s) whose fields weren't inferred"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 3 specialist agent(s); add 3 high-risk tool(s) (HTTP DELETE endpoint; deletes Order records; sends email outside the system) behind human approval on every call, and 1 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 16,
+        "risk": "high_risk",
+        "tool_flows": [
+          "post-admin-digest",
+          "delete-admin-orders-id",
+          "delete-orders-id-cancel"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

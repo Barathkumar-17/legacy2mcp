@@ -1,0 +1,11 @@
+# Shop routes
+GET     /                        controllers.HomeController.index
+GET     /orders/:id              controllers.OrdersController.show(id: Long)
+POST    /orders                  controllers.OrdersController.create
+POST    /orders/:id/refund       controllers.OrdersController.refund(id: Long)
+GET     /admin/orders            controllers.AdminController.list
+POST    /admin/orders/:id/delete controllers.AdminController.destroy(id: Long)
+GET     /reports/totals          controllers.AdminController.totals
+GET     /assets/*file            controllers.Assets.versioned(path="/public", file: Asset)
+
+->      /api                     api.Routes

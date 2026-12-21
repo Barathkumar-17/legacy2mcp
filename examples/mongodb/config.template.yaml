@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing MongoDB collections to an AI agent as
+# a read-only MCP server.
+#
+# The LLM never sends a query document: each collection listed below gets one
+# fixed tool,
+#   <id>_find_<collection>  read-only: filters only on the fields marked
+#                           filter: equality / range, returns only the
+#                           fields listed, at most max_rows documents
+# ("order.events" becomes "order_events" in a tool name).
+#
+#     pip install "legacy2mcp[mongodb]"
+#     export SHOP_MONGO_DSN='mongodb://readonly_user:password@mongo.internal:27017/?authSource=admin'
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: shop
+    type: mongodb
+    enabled: true
+    config:
+      # Connection string, read from this environment variable on the first
+      # call -- never put it in this file. Prefer a user with only the
+      # `read` role on this database.
+      dsn_env: SHOP_MONGO_DSN
+      database: shop
+
+      # No write tools exist yet; keep this false.
+      allow_write_operations: false
+
+      # Connect/server-selection timeout, and each query's max_time_ms.
+      timeout_seconds: 15
+
+      collections:
+        - name: orders
+          description: Customer orders.
+          max_rows: 50               # most documents one find returns
+          # The only fields ever filtered on or returned. Anything not
+          # listed here (card numbers, notes, ...) never leaves the database.
+          #   type:   string | integer | number | boolean | objectid | datetime
+          #   filter: none | equality | range  (range -> <name>_gte / <name>_lte,
+          #           for integer, number and datetime only)
+          fields:
+            - { name: _id, type: objectid, filter: equality }
+            - { name: status, type: string, filter: equality }
+            - { name: total, type: number, filter: range }
+            - { name: created_at, type: datetime, filter: range }
+            - { name: customer_name, type: string }
+
+        - name: products
+          max_rows: 100
+          fields:
+            - { name: sku, type: string, filter: equality }
+            - { name: name, type: string }
+            - { name: price, type: number, filter: range }
+            - { name: in_stock, type: boolean, filter: equality }
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

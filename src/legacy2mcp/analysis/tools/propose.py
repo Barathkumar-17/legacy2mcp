@@ -21,7 +21,71 @@ _TYPE_MAP = {
 _LIST_RE = re.compile(r"^(?:list|List|Sequence|tuple)\[|\[\]$|^Array<")
 _OPTIONAL_RE = re.compile(r"^(?:Optional\[(.+)\]|(.+?)\s*\|\s*None|None\s*\|\s*(.+))$")
 _LOCATION_TEXT = {"path": "URL path parameter", "query": "query-string parameter", "body": "request body field",
-                  "form": "form field"}
+                  "form": "form field", "header": "HTTP header", "cookie": "HTTP cookie"}
+# A path parameter that is not concrete: `{id?}` optional or `{rest...}`
+# tailcard (Task 4's [D Q2] -- either analyzer's spelling). The `:` is
+# excluded so a Spring regex constraint (`/items/{id:\d+?}`) keeps its
+# concrete path. `generate` can't wire a URL template with an elidable
+# segment without review, so such a path is never exposable.
+_NON_CONCRETE_PARAM_RE = re.compile(r"\{[^{}:]*(?:\?|\.\.\.)\}")
+# A servlet-style `<...>` dynamic marker: `_strip_placeholder_markers`
+# removes exactly what this regex removes (kept as the test's oracle).
+_PLACEHOLDER_MARKER_RE = re.compile(r"<[^>]*>")
+
+
+def _strip_placeholder_markers(text: str) -> str:
+    """The exact result of `_PLACEHOLDER_MARKER_RE.sub("", text)`, in one
+    linear scan: from each `<` that is not already inside a removal, up to
+    and including the next `>`; a `<` with no `>` after it is kept together
+    with the rest of the text (`/a<b` stays `/a<b`). The regex made a long
+    `<` run without `>` quadratic (x4 per doubling), and every analyzer's
+    path reaches this strip."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "<":
+            end = text.find(">", i + 1)
+            if end == -1:
+                out.append(text[i:])
+                break
+            i = end + 1
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def _ktor_non_concrete_reason(path: str) -> str | None:
+    """Ktor's own selector rules (ktor 3.6.2, `RoutingBuilder.kt`:
+    `PathSegmentSelectorBuilder.parseParameter` and `parseConstant`). A
+    segment holding both `{` and `}` is a parameter whose signature runs
+    from the FIRST `{` to the LAST `}`; it is optional when the signature
+    ends with `?` and a tailcard when it ends with `...`. A segment that is
+    EXACTLY `*` (`"*" -> PathSegmentWildcardRouteSelector`) is a wildcard
+    matching any single segment; `a*` falls to the `else` branch and stays
+    an ordinary constant. Returns the short reason (`"optional or tailcard"`
+    or `"wildcard"`) or `None` when the path is concrete. One linear scan,
+    no regex: signatures holding `}` or `:` (`{a}b?}`, `{id:?}`,
+    `{id:\\d+?}`) are invisible to `_NON_CONCRETE_PARAM_RE`, so Ktor flows
+    also get this scan (applied to the marker-stripped path, like the
+    regex, so a `<…>` marker holding brace-like text invents nothing)."""
+    optional = False
+    wildcard = False
+    for seg in path.split("/"):
+        if seg == "*":
+            wildcard = True
+            continue
+        if "{" not in seg or "}" not in seg:
+            continue
+        sig = seg[seg.find("{") + 1:seg.rfind("}")]
+        if sig.endswith(("?", "...")):
+            optional = True
+    if optional:
+        return "optional or tailcard"
+    if wildcard:
+        return "wildcard"
+    return None
 
 
 def _action_name(handler: str) -> str:
@@ -139,13 +203,32 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
         if flow.entry_kind != "http_route":
             continue
         entry = entries.get(flow.entry_name + "|" + flow.handler)
-        concrete_path = bool(flow.path) and "<" not in (flow.path or "")
+        has_placeholder = bool(flow.path and "<" in flow.path)
+        # The two non-concrete rules are OR-ed for Ktor flows: the regex
+        # keeps its cross-framework spelling, the scan above catches Ktor's
+        # odd signatures and wildcards; over-reporting is the safe direction.
+        regex_matched = bool(
+            flow.path
+            and _NON_CONCRETE_PARAM_RE.search(_strip_placeholder_markers(flow.path))
+        )
+        ktor_reason = (
+            _ktor_non_concrete_reason(_strip_placeholder_markers(flow.path))
+            if flow.framework == "ktor" and flow.path
+            else None
+        )
+        has_var_path = regex_matched or bool(ktor_reason)
+        concrete_path = bool(flow.path) and not has_placeholder and not has_var_path
         exposable = flow.method in _EXPOSABLE_METHODS and concrete_path
         safe = flow.risk == rules.READ_ONLY
         notes = []
-        if flow.path and "<" in flow.path:
-            notes.append("servlet URL mapping not found; set the real path before exposing")
-        if not exposable and not (flow.path and "<" in flow.path):
+        if has_placeholder:
+            notes.append("route path could not be resolved; set the real path before exposing")
+        if has_var_path:
+            if regex_matched or ktor_reason == "optional or tailcard":
+                notes.append("path contains optional or tailcard parameter; set a concrete path before exposing")
+            else:
+                notes.append("path contains a wildcard segment (`*`); set a concrete path before exposing")
+        if not exposable and not has_placeholder and (not has_var_path or flow.method not in _EXPOSABLE_METHODS):
             if _is_server_action(flow):
                 notes.append("server action has no URL; `generate` can't wire it without review")
             else:
@@ -154,6 +237,8 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
             notes.append("no authentication detected on this write")
         if not flow.steps:
             notes.append("handler not resolved; inputs may be incomplete")
+            if flow.entry_kind == "http_route" and flow.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                notes.append("write route risk is unverified because its handler could not be resolved")
         tools.append(
             ToolProposal(
                 name=tool_name(flow.method, flow.path, used, _action_name(flow.handler)),

@@ -24,7 +24,8 @@ import re
 WRITE_VERB_PREFIXES = (
     "create", "update", "delete", "remove", "cancel", "void", "submit",
     "approve", "reject", "insert", "modify", "set", "post", "pay",
-    "charge", "issue",
+    "charge", "issue", "send", "reset", "merge", "upsert", "undelete",
+    "empty", "invalidate", "process", "convert",
 )
 
 _NUMERIC_SEGMENT_RE = re.compile(r"^\d+$")

@@ -1005,8 +1005,13 @@ class PythonAnalyzer:
             attr, receiver = segs[-1], raw_name.rsplit(".", 1)[0] if "." in raw_name else ""
 
             # Flask / FastAPI routes
-            if call and attr in ("route", *HTTP_METHODS) and receiver and call.args and _str_const(call.args[0]) is not None:
-                raw_path = _str_const(call.args[0]) or ""
+            path_arg = None
+            if call and attr in ("route", *HTTP_METHODS) and receiver:
+                # Flask's `route(rule=...)` / FastAPI's `get(path=...)` keyword forms
+                kw_name = "rule" if attr == "route" else "path"
+                path_arg = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == kw_name), None)
+            if path_arg is not None and _str_const(path_arg) is not None:
+                raw_path = _str_const(path_arg) or ""
                 methods = self._route_methods(call.keywords, "GET") if attr == "route" else [attr.upper()]
                 framework = "fastapi" if any(t.startswith("fastapi") for t in imports.map.values()) else "flask"
                 path = normalize_path(join_route(prefixes.get(receiver, ""), raw_path))

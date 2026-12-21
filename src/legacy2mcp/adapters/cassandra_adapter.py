@@ -411,7 +411,7 @@ class CassandraAdapter(BaseAdapter):
         variants: dict[tuple[bool, bool], tuple[str, tuple[str, ...]]] = {}
         for has_min in (False, True):
             for has_max in (False, True):
-                clauses = [f"SELECT {select_list} FROM {qualified} WHERE {where}"]
+                clauses = [f"SELECT {select_list} FROM {qualified} WHERE {where}"]  # nosec B608 - identifiers are quoted/allowlisted; values are bound parameters
                 params = list(partition_key)
                 if range_column is not None and has_min:
                     clauses.append(f"{_quote_ident(range_column)} >= ?")

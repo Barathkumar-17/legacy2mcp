@@ -1,0 +1,975 @@
+{
+  "schema_version": "1",
+  "project": "sinatra_api",
+  "summary": {
+    "files": 2,
+    "lines": 39,
+    "languages": {
+      "ruby": {
+        "files": 2,
+        "lines": 39
+      }
+    },
+    "frameworks": [
+      "sinatra"
+    ],
+    "entry_points": 5,
+    "functions": 5,
+    "side_effects": {
+      "db": 5,
+      "file": 1
+    },
+    "flows": 5,
+    "risk": {
+      "read_only": 3,
+      "low_risk_write": 1,
+      "high_risk": 1
+    }
+  },
+  "scan": {
+    "included_files": 2,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "admin.rb",
+      "language": "ruby",
+      "name": "AdminApp",
+      "lines": 10,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<GET /admin/stats>",
+          "line": 7,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Report.count",
+            "Report.count.to_json"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Report.count",
+              "line": 8,
+              "detail": "Report",
+              "verb": "count"
+            }
+          ],
+          "docstring": "GET /admin/stats",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Report.count": 8,
+            "Report.count.to_json": 8
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp",
+          "line": 3,
+          "bases": [
+            "Sinatra::Base"
+          ],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app.rb",
+      "language": "ruby",
+      "name": "app",
+      "lines": 29,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<GET /items>",
+          "line": 9,
+          "end_line": 11,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Item.all",
+            "Item.all.to_json"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Item.all",
+              "line": 10,
+              "detail": "Item",
+              "verb": "all"
+            }
+          ],
+          "docstring": "GET /items",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Item.all": 10,
+            "Item.all.to_json": 10
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /items/{id}>",
+          "line": 14,
+          "end_line": 16,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Item.find",
+            "Item.find.to_json"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Item.find",
+              "line": 15,
+              "detail": "Item",
+              "verb": "find"
+            }
+          ],
+          "docstring": "GET /items/:id",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Item.find": 15,
+            "Item.find.to_json": 15
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /items>",
+          "line": 19,
+          "end_line": 23,
+          "params": [
+            {
+              "name": "name",
+              "type": null,
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "price_cents",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "File.write",
+            "Item.create!",
+            "item.to_json"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Item.create!",
+              "line": 20,
+              "detail": "Item",
+              "verb": "create"
+            },
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "File.write",
+              "line": 21,
+              "detail": "/tmp/last_item.json",
+              "verb": "write"
+            }
+          ],
+          "docstring": "POST /items",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "File.write": 21,
+            "Item.create!": 20,
+            "item.to_json": 21
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<DELETE /items/{id}>",
+          "line": 26,
+          "end_line": 29,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Item.find",
+            "Item.find.destroy"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Item.find.destroy",
+              "line": 27,
+              "detail": "Item",
+              "verb": "destroy"
+            }
+          ],
+          "docstring": "DELETE /items/:id",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Item.find": 27,
+            "Item.find.destroy": 27
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "sinatra",
+      "handler": "admin.rb::<GET /admin/stats>",
+      "file": "admin.rb",
+      "line": 7,
+      "name": "GET /admin/stats",
+      "method": "GET",
+      "path": "/admin/stats",
+      "params": [],
+      "middleware": [
+        "authorize_admin"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "sinatra",
+      "handler": "app.rb::<GET /items>",
+      "file": "app.rb",
+      "line": 9,
+      "name": "GET /items",
+      "method": "GET",
+      "path": "/items",
+      "params": [],
+      "middleware": [
+        "authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "sinatra",
+      "handler": "app.rb::<POST /items>",
+      "file": "app.rb",
+      "line": 19,
+      "name": "POST /items",
+      "method": "POST",
+      "path": "/items",
+      "params": [
+        {
+          "name": "name",
+          "type": null,
+          "required": false,
+          "location": "body"
+        },
+        {
+          "name": "price_cents",
+          "type": null,
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "sinatra",
+      "handler": "app.rb::<DELETE /items/{id}>",
+      "file": "app.rb",
+      "line": 26,
+      "name": "DELETE /items/{id}",
+      "method": "DELETE",
+      "path": "/items/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "sinatra",
+      "handler": "app.rb::<GET /items/{id}>",
+      "file": "app.rb",
+      "line": 14,
+      "name": "GET /items/{id}",
+      "method": "GET",
+      "path": "/items/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "authenticate"
+      ]
+    }
+  ],
+  "graph": {
+    "call_edges": [],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:Item",
+        "kind": "db",
+        "label": "Item"
+      },
+      {
+        "id": "db:Report",
+        "kind": "db",
+        "label": "Report"
+      },
+      {
+        "id": "file:/tmp/last_item.json",
+        "kind": "file",
+        "label": "/tmp/last_item.json"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "admin.rb::<GET /admin/stats>",
+        "resource": "db:Report",
+        "op": "read"
+      },
+      {
+        "function": "app.rb::<DELETE /items/{id}>",
+        "resource": "db:Item",
+        "op": "write"
+      },
+      {
+        "function": "app.rb::<GET /items/{id}>",
+        "resource": "db:Item",
+        "op": "read"
+      },
+      {
+        "function": "app.rb::<GET /items>",
+        "resource": "db:Item",
+        "op": "read"
+      },
+      {
+        "function": "app.rb::<POST /items>",
+        "resource": "db:Item",
+        "op": "write"
+      },
+      {
+        "function": "app.rb::<POST /items>",
+        "resource": "file:/tmp/last_item.json",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 0,
+      "unresolved_calls": 11,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "get-admin-stats",
+      "name": "GET /admin/stats",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/stats",
+      "handler": "admin.rb::<GET /admin/stats>",
+      "framework": "sinatra",
+      "method": "GET",
+      "path": "/admin/stats",
+      "description": "GET /admin/stats",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "admin.rb::<GET /admin/stats>",
+          "line": 7,
+          "label": "GET /admin/stats -> <GET /admin/stats>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "admin.rb::<GET /admin/stats>",
+          "line": 8,
+          "label": "reads Report",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Report",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "admin.rb::<GET /admin/stats>"
+      ],
+      "resources": [
+        {
+          "resource": "db:Report",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authorize_admin"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-items",
+      "name": "GET /items",
+      "entry_kind": "http_route",
+      "entry_name": "GET /items",
+      "handler": "app.rb::<GET /items>",
+      "framework": "sinatra",
+      "method": "GET",
+      "path": "/items",
+      "description": "GET /items",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app.rb::<GET /items>",
+          "line": 9,
+          "label": "GET /items -> <GET /items>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app.rb::<GET /items>",
+          "line": 10,
+          "label": "reads Item",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Item",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app.rb::<GET /items>"
+      ],
+      "resources": [
+        {
+          "resource": "db:Item",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-items",
+      "name": "POST /items",
+      "entry_kind": "http_route",
+      "entry_name": "POST /items",
+      "handler": "app.rb::<POST /items>",
+      "framework": "sinatra",
+      "method": "POST",
+      "path": "/items",
+      "description": "POST /items",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app.rb::<POST /items>",
+          "line": 19,
+          "label": "POST /items -> <POST /items>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app.rb::<POST /items>",
+          "line": 20,
+          "label": "writes Item",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Item",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app.rb::<POST /items>",
+          "line": 21,
+          "label": "writes /tmp/last_item.json",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:/tmp/last_item.json",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app.rb::<POST /items>"
+      ],
+      "resources": [
+        {
+          "resource": "db:Item",
+          "op": "write"
+        },
+        {
+          "resource": "file:/tmp/last_item.json",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Item",
+          "where": "app.rb:20"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes files (/tmp/last_item.json)",
+          "where": "app.rb:21"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "delete-items-id",
+      "name": "DELETE /items/:id",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /items/{id}",
+      "handler": "app.rb::<DELETE /items/{id}>",
+      "framework": "sinatra",
+      "method": "DELETE",
+      "path": "/items/{id}",
+      "description": "DELETE /items/:id",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app.rb::<DELETE /items/{id}>",
+          "line": 26,
+          "label": "DELETE /items/{id} -> <DELETE /items/{id}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app.rb::<DELETE /items/{id}>",
+          "line": 27,
+          "label": "writes Item",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Item",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app.rb::<DELETE /items/{id}>"
+      ],
+      "resources": [
+        {
+          "resource": "db:Item",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes Item records",
+          "where": "app.rb:27"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "app.rb:26"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-items-id",
+      "name": "GET /items/:id",
+      "entry_kind": "http_route",
+      "entry_name": "GET /items/{id}",
+      "handler": "app.rb::<GET /items/{id}>",
+      "framework": "sinatra",
+      "method": "GET",
+      "path": "/items/{id}",
+      "description": "GET /items/:id",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app.rb::<GET /items/{id}>",
+          "line": 14,
+          "label": "GET /items/{id} -> <GET /items/{id}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app.rb::<GET /items/{id}>",
+          "line": 15,
+          "label": "reads Item",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Item",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app.rb::<GET /items/{id}>"
+      ],
+      "resources": [
+        {
+          "resource": "db:Item",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate"
+      ],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_admin_stats",
+      "flow_id": "get-admin-stats",
+      "description": "GET /admin/stats. Reads Report.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/stats",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_items",
+      "flow_id": "get-items",
+      "description": "GET /items. Reads Item.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/items",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_items",
+      "flow_id": "post-items",
+      "description": "POST /items. Changes /tmp/last_item.json, Item.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/items",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "request body field"
+          },
+          "price_cents": {
+            "type": "string",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_items_by_id",
+      "flow_id": "delete-items-id",
+      "description": "DELETE /items/:id. Changes Item.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/items/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_items_by_id",
+      "flow_id": "get-items-id",
+      "description": "GET /items/:id. Reads Item.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/items/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "items-agent",
+        "name": "Items agent",
+        "role": "specialist",
+        "description": "Handles items requests with 4 tools; 2 change data and need approval.",
+        "domain": "items",
+        "flows": [
+          "delete-items-id",
+          "get-items",
+          "get-items-id",
+          "post-items"
+        ],
+        "tool_flows": [
+          "delete-items-id",
+          "get-items",
+          "get-items-id",
+          "post-items"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "stats-agent",
+        "name": "Stats agent",
+        "role": "specialist",
+        "description": "Handles stats requests with 1 tool, all read-only.",
+        "domain": "stats",
+        "flows": [
+          "get-admin-stats"
+        ],
+        "tool_flows": [
+          "get-admin-stats"
+        ],
+        "risk": "read_only"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-items-id",
+        "agent": "items-agent",
+        "level": "human",
+        "reason": "deletes Item records"
+      },
+      {
+        "flow_id": "post-items",
+        "agent": "items-agent",
+        "level": "policy",
+        "reason": "writes Item"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "get-admin-stats",
+        "post-items"
+      ],
+      "evidence": [
+        "GET /admin/stats: report",
+        "POST /items: file"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 3 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-admin-stats",
+          "get-items",
+          "get-items-id"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-items"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 2 specialist agent(s); add 1 high-risk tool(s) (HTTP DELETE endpoint; deletes Item records) behind human approval on every call, and 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 11,
+        "risk": "high_risk",
+        "tool_flows": [
+          "delete-items-id"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

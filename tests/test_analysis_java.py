@@ -486,8 +486,8 @@ def test_unmapped_servlet_placeholder_is_not_exposable(tmp_path):
     for t in orphan_tools:
         assert not t.exposable, "placeholder path must not be exposable"
         assert not t.include, "placeholder path must not be auto-included"
-        assert any("servlet URL mapping not found" in n for n in t.notes), (
-            "expected note about missing servlet URL mapping"
+        assert any("route path could not be resolved" in n for n in t.notes), (
+            "expected note about unresolvable route path"
         )
 
 
@@ -541,3 +541,57 @@ def test_web_xml_walk_bounded_to_scan_root(tmp_path):
     )
 
 
+
+
+_WEB_XML = """<?xml version="1.0"?>
+<!DOCTYPE web-app PUBLIC "-//Sun Microsystems, Inc.//DTD Web Application 2.3//EN"
+    "http://java.sun.com/dtd/web-app_2_3.dtd">
+<web-app>
+    <servlet><servlet-name>R</servlet-name><servlet-class>com.example.R</servlet-class></servlet>
+    <servlet-mapping><servlet-name>R</servlet-name><url-pattern>/r</url-pattern></servlet-mapping>
+</web-app>"""
+
+
+def test_web_xml_parses_with_a_servlet_dtd_doctype(tmp_path):
+    path = tmp_path / "web.xml"
+    path.write_text(_WEB_XML, encoding="utf-8")
+    root = java._parse_untrusted_xml(path)
+    assert root is not None and root.tag == "web-app"
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        # billion laughs
+        '<?xml version="1.0"?><!DOCTYPE l [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]><web-app>&b;</web-app>',
+        # XXE
+        '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><web-app>&e;</web-app>',
+    ],
+)
+def test_web_xml_with_entity_declarations_is_refused(tmp_path, doc):
+    path = tmp_path / "web.xml"
+    path.write_text(doc, encoding="utf-8")
+    assert java._parse_untrusted_xml(path) is None
+
+
+def test_web_xml_in_utf16_is_refused(tmp_path):
+    path = tmp_path / "web.xml"
+    path.write_bytes(_WEB_XML.replace('version="1.0"?>', 'version="1.0" encoding="UTF-16"?>', 1).encode("utf-16"))
+    assert java._parse_untrusted_xml(path) is None
+
+
+def test_web_xml_falls_back_to_the_standard_parser_without_defusedxml(tmp_path, monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_defusedxml(name, *args, **kwargs):
+        if name == "defusedxml" or name.startswith("defusedxml."):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_defusedxml)
+    path = tmp_path / "web.xml"
+    path.write_text(_WEB_XML, encoding="utf-8")
+    root = java._parse_untrusted_xml(path)
+    assert root is not None and root.tag == "web-app"

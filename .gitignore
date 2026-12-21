@@ -9,3 +9,6 @@ legacy2mcp-audit.log
 .env
 dist/
 build/
+.coverage
+.coverage.*
+htmlcov/

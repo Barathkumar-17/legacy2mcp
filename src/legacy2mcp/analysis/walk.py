@@ -15,6 +15,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from legacy2mcp.analysis.sql_detection import is_oracle_sql
+
 try:
     import pathspec
 except ImportError:  # pragma: no cover - exercised only without the extra installed
@@ -31,7 +33,29 @@ LANGUAGE_BY_EXT = {
     ".java": "java",
     ".kt": "kotlin",
     ".kts": "kotlin",
+    ".pks": "plsql",
+    ".pkb": "plsql",
+    ".sql": "plsql",
+    ".prc": "plsql",
+    ".fnc": "plsql",
+    ".ex": "elixir",
+    ".exs": "elixir",
+    ".scala": "scala",
+    ".sbt": "scala",
+    ".rb": "ruby",
+    ".rake": "ruby",
+    ".pl": "perl",
+    ".pm": "perl",
+    ".cgi": "perl",
+    ".cfm": "cfml",
+    ".cfc": "cfml",
 }
+
+# Files with no extension that are still source: Play's route table lives at
+# `conf/routes` (and `conf/<name>.routes` for an included table).
+LANGUAGE_BY_NAME = {"routes": "play_routes"}
+ROUTE_TABLE_SUFFIX = ".routes"
+ROUTE_TABLE_DIRS = {"conf"}
 
 # Never application code, whatever the ignore files say.
 DEFAULT_EXCLUDED_DIRS = {
@@ -43,6 +67,33 @@ DEFAULT_EXCLUDED_DIRS = {
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "e2e"}
 MIGRATION_DIRS = {"migrations", "alembic"}
 MAX_FILE_BYTES = 1_000_000
+
+# Languages whose files are commonly written in a Windows code page rather than
+# UTF-8: a ColdFusion page or component authored on a Windows box is usually
+# Windows-1252, and read as UTF-8 its accented text comes out as replacement
+# characters, which hides the path or table it was written in.
+WINDOWS_1252_LANGUAGES = {"cfml"}
+
+
+def read_source_text(path: Path, language: str) -> str:
+    """A source file as text, decoded the way its language is normally saved.
+
+    UTF-8 first, because that is what a modern file is. A file that is not
+    valid UTF-8 is re-read as Windows-1252 for the languages that are saved
+    that way, and only a file that is not valid in either is read with
+    replacement characters, so one odd byte cannot lose the rest of the file.
+    """
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if language in WINDOWS_1252_LANGUAGES:
+        try:
+            return raw.decode("cp1252")
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("utf-8", errors="replace")
 
 IGNORE_FILE = ".legacy2mcpignore"
 
@@ -63,6 +114,22 @@ class WalkResult:
     files: list[SourceFile] = field(default_factory=list)
     excluded: dict[str, int] = field(default_factory=dict)
     ignore_files: list[str] = field(default_factory=list)
+
+
+def route_table_language(rel: str) -> str | None:
+    """The language of a route table with no extension, or None.
+
+    Only a file called `routes` (or `*.routes`) directly inside a `conf`
+    directory is one: that is where Play requires it, and guessing wider
+    would claim unrelated files."""
+    directory, _, name = rel.rpartition("/")
+    if not directory or directory.rsplit("/", 1)[-1] not in ROUTE_TABLE_DIRS:
+        return None
+    if name in LANGUAGE_BY_NAME:
+        return LANGUAGE_BY_NAME[name]
+    if name.endswith(ROUTE_TABLE_SUFFIX) and len(name) > len(ROUTE_TABLE_SUFFIX):
+        return "play_routes"
+    return None
 
 
 def _is_test_file(name: str) -> bool:
@@ -156,10 +223,10 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
         dirnames[:] = kept_dirs  # prune in place so os.walk skips excluded trees
 
         for f in sorted(filenames):
-            language = LANGUAGE_BY_EXT.get(Path(f).suffix.lower())
+            rel = f"{rel_dir}/{f}" if rel_dir else f
+            language = LANGUAGE_BY_EXT.get(Path(f).suffix.lower()) or route_table_language(rel)
             if language is None:
                 continue  # not source code; not counted as "excluded"
-            rel = f"{rel_dir}/{f}" if rel_dir else f
             full = current / f
             reason = excluded_reason(rel, f, is_dir=False)
             if reason is None and full.is_symlink():
@@ -175,6 +242,18 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
             if reason:
                 bump(reason)
                 continue
+            if full.suffix.lower() == ".sql":
+                try:
+                    text = full.read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                except OSError:
+                    bump("unreadable")
+                    continue
+
+                if not is_oracle_sql(text):
+                    continue
+
             result.files.append(SourceFile(path=full, rel=rel, language=language))
 
     result.files.sort(key=lambda s: s.rel)

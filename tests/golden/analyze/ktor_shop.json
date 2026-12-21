@@ -1,0 +1,2430 @@
+{
+  "schema_version": "1",
+  "project": "ktor_shop",
+  "summary": {
+    "files": 8,
+    "lines": 252,
+    "languages": {
+      "kotlin": {
+        "files": 8,
+        "lines": 252
+      }
+    },
+    "frameworks": [
+      "ktor"
+    ],
+    "entry_points": 11,
+    "functions": 21,
+    "side_effects": {
+      "db": 6,
+      "http_out": 1
+    },
+    "flows": 11,
+    "risk": {
+      "read_only": 7,
+      "low_risk_write": 2,
+      "high_risk": 2
+    }
+  },
+  "scan": {
+    "included_files": 8,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "build.gradle.kts",
+      "language": "kotlin",
+      "name": "build.gradleKt",
+      "lines": 25,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "settings.gradle.kts",
+      "language": "kotlin",
+      "name": "settings.gradleKt",
+      "lines": 1,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/kotlin/com/shop/Application.kt",
+      "language": "kotlin",
+      "name": "com.shop.ApplicationKt",
+      "lines": 20,
+      "imports": {
+        "configureRouting": "com.shop.routing.configureRouting",
+        "OrderService": "com.shop.service.OrderService",
+        "PaymentService": "com.shop.service.PaymentService",
+        "Application": "io.ktor.server.application.Application",
+        "embeddedServer": "io.ktor.server.engine.embeddedServer",
+        "Netty": "io.ktor.server.netty.Netty"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "main",
+          "line": 10,
+          "end_line": 14,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "embeddedServer(Netty, port = 8080) { module() }.start",
+            "io.ktor.server.engine.embeddedServer",
+            "module"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "embeddedServer(Netty, port = 8080) { module() }.start": 11,
+            "io.ktor.server.engine.embeddedServer": 11,
+            "module": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "module",
+          "line": 16,
+          "end_line": 20,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "com.shop.routing.configureRouting"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "com.shop.routing.configureRouting": 19
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/kotlin/com/shop/model/Order.kt",
+      "language": "kotlin",
+      "name": "com.shop.model.Order",
+      "lines": 9,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "Order",
+          "line": 3,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        },
+        {
+          "name": "CreateOrderRequest",
+          "line": 5,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        },
+        {
+          "name": "PaymentRequest",
+          "line": 7,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        },
+        {
+          "name": "ChargeRequest",
+          "line": 9,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "language": "kotlin",
+      "name": "com.shop.routing.RoutingKt",
+      "lines": 112,
+      "imports": {
+        "CreateOrderRequest": "com.shop.model.CreateOrderRequest",
+        "PaymentRequest": "com.shop.model.PaymentRequest",
+        "OrderService": "com.shop.service.OrderService",
+        "UserTable": "com.shop.table.UserTable",
+        "HttpMethod": "io.ktor.http.HttpMethod",
+        "HttpStatusCode": "io.ktor.http.HttpStatusCode",
+        "Application": "io.ktor.server.application.Application",
+        "call": "io.ktor.server.application.call",
+        "authenticate": "io.ktor.server.auth.authenticate",
+        "receive": "io.ktor.server.request.receive",
+        "receiveParameters": "io.ktor.server.request.receiveParameters",
+        "respondText": "io.ktor.server.response.respondText",
+        "Route": "io.ktor.server.routing.Route",
+        "delete": "io.ktor.server.routing.delete",
+        "get": "io.ktor.server.routing.get",
+        "describe": "io.ktor.server.routing.openapi.describe",
+        "post": "io.ktor.server.routing.post",
+        "put": "io.ktor.server.routing.put",
+        "query": "io.ktor.server.routing.query",
+        "route": "io.ktor.server.routing.route",
+        "routing": "io.ktor.server.routing.routing",
+        "ExperimentalKtorApi": "io.ktor.util.ExperimentalKtorApi",
+        "selectAll": "org.jetbrains.exposed.sql.selectAll"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "configureRouting",
+          "line": 31,
+          "end_line": 105,
+          "params": [
+            {
+              "name": "orderService",
+              "type": "OrderService",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "adminRoutes",
+            "get(\"/orders\") { val status = call.request.queryParameters[\"status\"] val orders = if (status == null) { orderService.li\u2026",
+            "io.ktor.server.application.Application.Application.handle",
+            "io.ktor.server.application.Application.Application.listOf",
+            "io.ktor.server.application.Application.Application.method",
+            "io.ktor.server.application.Application.Application.parameters",
+            "io.ktor.server.auth.authenticate",
+            "io.ktor.server.routing.delete",
+            "io.ktor.server.routing.get",
+            "io.ktor.server.routing.post",
+            "io.ktor.server.routing.put",
+            "io.ktor.server.routing.query",
+            "io.ktor.server.routing.route",
+            "io.ktor.server.routing.routing"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "io.ktor.server.routing.routing": 32,
+            "get(\"/orders\") { val status = call.request.queryParameters[\"status\"] val orders = if (status == null) { orderService.li\u2026": 33,
+            "io.ktor.server.routing.get": 33,
+            "io.ktor.server.application.Application.Application.parameters": 42,
+            "io.ktor.server.routing.query": 43,
+            "io.ktor.server.auth.authenticate": 48,
+            "io.ktor.server.routing.post": 49,
+            "io.ktor.server.routing.delete": 63,
+            "io.ktor.server.routing.put": 68,
+            "io.ktor.server.routing.route": 74,
+            "adminRoutes": 75,
+            "io.ktor.server.application.Application.Application.handle": 83,
+            "io.ktor.server.application.Application.Application.listOf": 91,
+            "io.ktor.server.application.Application.Application.method": 92
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /orders>",
+          "line": 33,
+          "end_line": 41,
+          "params": [
+            {
+              "name": "status",
+              "type": "String?",
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.respondText",
+            "com.shop.service.OrderService.OrderService.list",
+            "orderService.list().filter",
+            "orders.toString"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "com.shop.service.OrderService.OrderService.list": 36,
+            "orderService.list().filter": 38,
+            "call.respondText": 40,
+            "orders.toString": 40
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /orders>",
+          "line": 49,
+          "end_line": 55,
+          "params": [
+            {
+              "name": "body",
+              "type": "CreateOrderRequest",
+              "required": true,
+              "location": "body"
+            },
+            {
+              "name": "X-Idempotency-Key",
+              "type": "String?",
+              "required": false,
+              "location": "header"
+            },
+            {
+              "name": "session",
+              "type": "String?",
+              "required": false,
+              "location": "cookie"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.receive",
+            "call.respondText",
+            "com.shop.service.OrderService.OrderService.create",
+            "id.toString"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.receive": 50,
+            "com.shop.service.OrderService.OrderService.create": 53,
+            "call.respondText": 54,
+            "id.toString": 54
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /orders/{id}/pay>",
+          "line": 56,
+          "end_line": 61,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": "path"
+            },
+            {
+              "name": "body",
+              "type": "PaymentRequest",
+              "required": true,
+              "location": "body"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.receive",
+            "call.respondText",
+            "com.shop.service.OrderService.OrderService.pay",
+            "id!!.toInt"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.receive": 58,
+            "com.shop.service.OrderService.OrderService.pay": 59,
+            "id!!.toInt": 59,
+            "call.respondText": 60
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<DELETE /orders/{id}>",
+          "line": 63,
+          "end_line": 67,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": "path"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.respondText",
+            "com.shop.service.OrderService.OrderService.cancel",
+            "id!!.toInt",
+            "removed.toString"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "com.shop.service.OrderService.OrderService.cancel": 65,
+            "id!!.toInt": 65,
+            "call.respondText": 66,
+            "removed.toString": 66
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<PUT /orders/{id}>",
+          "line": 68,
+          "end_line": 73,
+          "params": [
+            {
+              "name": "id",
+              "type": "String",
+              "required": true,
+              "location": "path"
+            },
+            {
+              "name": "form",
+              "type": "Parameters",
+              "required": true,
+              "location": "form"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.receiveParameters",
+            "call.respondText",
+            "com.shop.service.OrderService.OrderService.update",
+            "id!!.toInt",
+            "updated.toString"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.receiveParameters": 70,
+            "com.shop.service.OrderService.OrderService.update": 71,
+            "id!!.toInt": 71,
+            "call.respondText": 72,
+            "updated.toString": 72
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /health>",
+          "line": 78,
+          "end_line": 80,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "call.respondText"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.respondText": 79
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /ping>",
+          "line": 83,
+          "end_line": 85,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "call.respondText"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.respondText": 84
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /<LEGACY_ORDERS>>",
+          "line": 87,
+          "end_line": 89,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "call.respondText"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.respondText": 88
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<ANY /status/{code}>",
+          "line": 93,
+          "end_line": 96,
+          "params": [
+            {
+              "name": "code",
+              "type": "String",
+              "required": true,
+              "location": "path"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.respondText"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.respondText": 95
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<QUERY /search>",
+          "line": 100,
+          "end_line": 103,
+          "params": [
+            {
+              "name": "q",
+              "type": "String?",
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "call.respondText"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "call.respondText": 102
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "adminRoutes",
+          "line": 107,
+          "end_line": 112,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "io.ktor.server.routing.get"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "io.ktor.server.routing.get": 108
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /admin/users>",
+          "line": 108,
+          "end_line": 111,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "UserTable.selectAll().count",
+            "call.respondText",
+            "com.shop.table.UserTable.UserTable.selectAll",
+            "users.toString"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "UserTable.selectAll",
+              "line": 109,
+              "detail": "UserTable",
+              "verb": "selectAll"
+            }
+          ],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "UserTable.selectAll().count": 109,
+            "com.shop.table.UserTable.UserTable.selectAll": 109,
+            "call.respondText": 110,
+            "users.toString": 110
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/kotlin/com/shop/service/OrderService.kt",
+      "language": "kotlin",
+      "name": "com.shop.service.OrderService",
+      "lines": 48,
+      "imports": {
+        "CreateOrderRequest": "com.shop.model.CreateOrderRequest",
+        "Order": "com.shop.model.Order",
+        "PaymentRequest": "com.shop.model.PaymentRequest",
+        "OrderTable": "com.shop.table.OrderTable",
+        "eq": "org.jetbrains.exposed.sql.SqlExpressionBuilder.eq",
+        "deleteWhere": "org.jetbrains.exposed.sql.deleteWhere",
+        "insert": "org.jetbrains.exposed.sql.insert",
+        "selectAll": "org.jetbrains.exposed.sql.selectAll",
+        "newSuspendedTransaction": "org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction",
+        "transaction": "org.jetbrains.exposed.sql.transactions.transaction",
+        "update": "org.jetbrains.exposed.sql.update"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrderService.list",
+          "line": 17,
+          "end_line": 19,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "OrderTable.selectAll().map",
+            "com.shop.table.OrderTable.OrderTable.selectAll",
+            "org.jetbrains.exposed.sql.transactions.transaction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "OrderTable.selectAll",
+              "line": 18,
+              "detail": "OrderTable",
+              "verb": "selectAll"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "org.jetbrains.exposed.sql.transactions.transaction": 17,
+            "OrderTable.selectAll().map": 18,
+            "com.shop.table.OrderTable.OrderTable.selectAll": 18
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.create",
+          "line": 21,
+          "end_line": 27,
+          "params": [
+            {
+              "name": "request",
+              "type": "CreateOrderRequest",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "idempotencyKey",
+              "type": "String?",
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "session",
+              "type": "String?",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "com.shop.table.OrderTable.OrderTable.insert",
+            "org.jetbrains.exposed.sql.transactions.transaction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "OrderTable.insert",
+              "line": 22,
+              "detail": "OrderTable",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "org.jetbrains.exposed.sql.transactions.transaction": 21,
+            "com.shop.table.OrderTable.OrderTable.insert": 22
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.pay",
+          "line": 29,
+          "end_line": 37,
+          "params": [
+            {
+              "name": "id",
+              "type": "Int",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "request",
+              "type": "PaymentRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "com.shop.service.PaymentService.PaymentService.charge",
+            "com.shop.table.OrderTable.OrderTable.update",
+            "org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "OrderTable.update",
+              "line": 32,
+              "detail": "OrderTable",
+              "verb": "update"
+            }
+          ],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "com.shop.service.PaymentService.PaymentService.charge": 30,
+            "org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction": 31,
+            "com.shop.table.OrderTable.OrderTable.update": 32
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.update",
+          "line": 39,
+          "end_line": 43,
+          "params": [
+            {
+              "name": "id",
+              "type": "Int",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "status",
+              "type": "String?",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "com.shop.table.OrderTable.OrderTable.update",
+            "org.jetbrains.exposed.sql.transactions.transaction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "OrderTable.update",
+              "line": 40,
+              "detail": "OrderTable",
+              "verb": "update"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "org.jetbrains.exposed.sql.transactions.transaction": 39,
+            "com.shop.table.OrderTable.OrderTable.update": 40
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.cancel",
+          "line": 45,
+          "end_line": 47,
+          "params": [
+            {
+              "name": "id",
+              "type": "Int",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "com.shop.table.OrderTable.OrderTable.deleteWhere",
+            "org.jetbrains.exposed.sql.transactions.transaction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "OrderTable.deleteWhere",
+              "line": 46,
+              "detail": "OrderTable",
+              "verb": "deleteWhere"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "org.jetbrains.exposed.sql.transactions.transaction": 45,
+            "com.shop.table.OrderTable.OrderTable.deleteWhere": 46
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderService",
+          "line": 15,
+          "bases": [],
+          "methods": [
+            "OrderService.list",
+            "OrderService.create",
+            "OrderService.pay",
+            "OrderService.update",
+            "OrderService.cancel"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/kotlin/com/shop/service/PaymentService.kt",
+      "language": "kotlin",
+      "name": "com.shop.service.PaymentService",
+      "lines": 22,
+      "imports": {
+        "ChargeRequest": "com.shop.model.ChargeRequest",
+        "PaymentRequest": "com.shop.model.PaymentRequest",
+        "HttpClient": "io.ktor.client.HttpClient",
+        "CIO": "io.ktor.client.engine.cio.CIO",
+        "post": "io.ktor.client.request.post",
+        "setBody": "io.ktor.client.request.setBody",
+        "ContentType": "io.ktor.http.ContentType",
+        "contentType": "io.ktor.http.contentType"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "PaymentService.charge",
+          "line": 15,
+          "end_line": 21,
+          "params": [
+            {
+              "name": "orderId",
+              "type": "Int",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "request",
+              "type": "PaymentRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "io.ktor.client.HttpClient.HttpClient.post",
+            "io.ktor.client.request.setBody",
+            "io.ktor.http.contentType",
+            "response.status.value.toString"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "client.post",
+              "line": 16,
+              "detail": "https://payments.example.com/charge",
+              "verb": "POST"
+            }
+          ],
+          "docstring": "",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {
+            "io.ktor.client.HttpClient.HttpClient.post": 16,
+            "io.ktor.http.contentType": 17,
+            "io.ktor.client.request.setBody": 18,
+            "response.status.value.toString": 20
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PaymentService",
+          "line": 12,
+          "bases": [],
+          "methods": [
+            "PaymentService.charge"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "src/main/kotlin/com/shop/table/OrderTable.kt",
+      "language": "kotlin",
+      "name": "com.shop.table.OrderTable",
+      "lines": 15,
+      "imports": {
+        "Table": "org.jetbrains.exposed.sql.Table"
+      },
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "OrderTable",
+          "line": 5,
+          "bases": [
+            "Table"
+          ],
+          "methods": [],
+          "docstring": ""
+        },
+        {
+          "name": "UserTable",
+          "line": 12,
+          "bases": [
+            "Table"
+          ],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /<LEGACY_ORDERS>>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 87,
+      "name": "GET /<LEGACY_ORDERS>",
+      "method": "GET",
+      "path": "/<LEGACY_ORDERS>",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /admin/users>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 108,
+      "name": "GET /admin/users",
+      "method": "GET",
+      "path": "/admin/users",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /health>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 78,
+      "name": "GET /health",
+      "method": "GET",
+      "path": "/health",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /orders>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 33,
+      "name": "GET /orders",
+      "method": "GET",
+      "path": "/orders",
+      "params": [
+        {
+          "name": "status",
+          "type": "String?",
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 49,
+      "name": "POST /orders",
+      "method": "POST",
+      "path": "/orders",
+      "params": [
+        {
+          "name": "body",
+          "type": "CreateOrderRequest",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "X-Idempotency-Key",
+          "type": "String?",
+          "required": false,
+          "location": "header"
+        },
+        {
+          "name": "session",
+          "type": "String?",
+          "required": false,
+          "location": "cookie"
+        }
+      ],
+      "middleware": [
+        "ktor.authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<DELETE /orders/{id}>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 63,
+      "name": "DELETE /orders/{id}",
+      "method": "DELETE",
+      "path": "/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<PUT /orders/{id}>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 68,
+      "name": "PUT /orders/{id}",
+      "method": "PUT",
+      "path": "/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "form",
+          "type": "Parameters",
+          "required": true,
+          "location": "form"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders/{id}/pay>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 56,
+      "name": "POST /orders/{id}/pay",
+      "method": "POST",
+      "path": "/orders/{id}/pay",
+      "params": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "body",
+          "type": "PaymentRequest",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "ktor.authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /ping>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 83,
+      "name": "GET /ping",
+      "method": "GET",
+      "path": "/ping",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<QUERY /search>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 100,
+      "name": "QUERY /search",
+      "method": "QUERY",
+      "path": "/search",
+      "params": [
+        {
+          "name": "q",
+          "type": "String?",
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ktor",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<ANY /status/{code}>",
+      "file": "src/main/kotlin/com/shop/routing/Routing.kt",
+      "line": 93,
+      "name": "ANY /status/{code}",
+      "method": "ANY",
+      "path": "/status/{code}",
+      "params": [
+        {
+          "name": "code",
+          "type": "String",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "src/main/kotlin/com/shop/Application.kt::main",
+        "target": "src/main/kotlin/com/shop/Application.kt::module",
+        "kind": "call",
+        "line": 12
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt::<DELETE /orders/{id}>",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.cancel",
+        "kind": "call",
+        "line": 65
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /orders>",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.list",
+        "kind": "call",
+        "line": 36
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders/{id}/pay>",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.pay",
+        "kind": "call",
+        "line": 59
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders>",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.create",
+        "kind": "call",
+        "line": 53
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt::<PUT /orders/{id}>",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.update",
+        "kind": "call",
+        "line": 71
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt::configureRouting",
+        "target": "src/main/kotlin/com/shop/routing/Routing.kt::adminRoutes",
+        "kind": "call",
+        "line": 75
+      },
+      {
+        "source": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.pay",
+        "target": "src/main/kotlin/com/shop/service/PaymentService.kt::PaymentService.charge",
+        "kind": "call",
+        "line": 30
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "src/main/kotlin/com/shop/Application.kt",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt",
+        "names": [
+          "OrderService"
+        ]
+      },
+      {
+        "source": "src/main/kotlin/com/shop/Application.kt",
+        "target": "src/main/kotlin/com/shop/service/PaymentService.kt",
+        "names": [
+          "PaymentService"
+        ]
+      },
+      {
+        "source": "src/main/kotlin/com/shop/routing/Routing.kt",
+        "target": "src/main/kotlin/com/shop/service/OrderService.kt",
+        "names": [
+          "OrderService"
+        ]
+      },
+      {
+        "source": "src/main/kotlin/com/shop/service/OrderService.kt",
+        "target": "src/main/kotlin/com/shop/model/Order.kt",
+        "names": [
+          "Order"
+        ]
+      },
+      {
+        "source": "src/main/kotlin/com/shop/service/OrderService.kt",
+        "target": "src/main/kotlin/com/shop/table/OrderTable.kt",
+        "names": [
+          "OrderTable"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "db:OrderTable",
+        "kind": "db",
+        "label": "OrderTable"
+      },
+      {
+        "id": "db:UserTable",
+        "kind": "db",
+        "label": "UserTable"
+      },
+      {
+        "id": "http:payments.example.com",
+        "kind": "http_out",
+        "label": "payments.example.com"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /admin/users>",
+        "resource": "db:UserTable",
+        "op": "read"
+      },
+      {
+        "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.cancel",
+        "resource": "db:OrderTable",
+        "op": "write"
+      },
+      {
+        "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.create",
+        "resource": "db:OrderTable",
+        "op": "write"
+      },
+      {
+        "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.list",
+        "resource": "db:OrderTable",
+        "op": "read"
+      },
+      {
+        "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.pay",
+        "resource": "db:OrderTable",
+        "op": "write"
+      },
+      {
+        "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.update",
+        "resource": "db:OrderTable",
+        "op": "write"
+      },
+      {
+        "function": "src/main/kotlin/com/shop/service/PaymentService.kt::PaymentService.charge",
+        "resource": "http:payments.example.com",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 8,
+      "unresolved_calls": 57,
+      "external_packages": [
+        "com",
+        "io",
+        "org"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "get-legacy-orders",
+      "name": "GET /<LEGACY_ORDERS>",
+      "entry_kind": "http_route",
+      "entry_name": "GET /<LEGACY_ORDERS>",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /<LEGACY_ORDERS>>",
+      "framework": "ktor",
+      "method": "GET",
+      "path": "/<LEGACY_ORDERS>",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /<LEGACY_ORDERS>>",
+          "line": 87,
+          "label": "GET /<LEGACY_ORDERS> -> <GET /<LEGACY_ORDERS>>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<GET /<LEGACY_ORDERS>>"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-admin-users",
+      "name": "GET /admin/users",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/users",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /admin/users>",
+      "framework": "ktor",
+      "method": "GET",
+      "path": "/admin/users",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /admin/users>",
+          "line": 108,
+          "label": "GET /admin/users -> <GET /admin/users>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /admin/users>",
+          "line": 109,
+          "label": "reads UserTable",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:UserTable",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<GET /admin/users>"
+      ],
+      "resources": [
+        {
+          "resource": "db:UserTable",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-health",
+      "name": "GET /health",
+      "entry_kind": "http_route",
+      "entry_name": "GET /health",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /health>",
+      "framework": "ktor",
+      "method": "GET",
+      "path": "/health",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /health>",
+          "line": 78,
+          "label": "GET /health -> <GET /health>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<GET /health>"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-orders",
+      "name": "GET /orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /orders",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /orders>",
+      "framework": "ktor",
+      "method": "GET",
+      "path": "/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /orders>",
+          "line": 33,
+          "label": "GET /orders -> <GET /orders>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.list",
+          "line": 36,
+          "label": "calls OrderService.list",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.list",
+          "line": 18,
+          "label": "reads OrderTable",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:OrderTable",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<GET /orders>",
+        "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.list"
+      ],
+      "resources": [
+        {
+          "resource": "db:OrderTable",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-orders",
+      "name": "POST /orders",
+      "entry_kind": "http_route",
+      "entry_name": "POST /orders",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders>",
+      "framework": "ktor",
+      "method": "POST",
+      "path": "/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders>",
+          "line": 49,
+          "label": "POST /orders -> <POST /orders>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.create",
+          "line": 53,
+          "label": "calls OrderService.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.create",
+          "line": 22,
+          "label": "writes OrderTable",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderTable",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders>",
+        "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.create"
+      ],
+      "resources": [
+        {
+          "resource": "db:OrderTable",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderTable",
+          "where": "src/main/kotlin/com/shop/service/OrderService.kt:22"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "ktor.authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "delete-orders-id",
+      "name": "DELETE /orders/{id}",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /orders/{id}",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<DELETE /orders/{id}>",
+      "framework": "ktor",
+      "method": "DELETE",
+      "path": "/orders/{id}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<DELETE /orders/{id}>",
+          "line": 63,
+          "label": "DELETE /orders/{id} -> <DELETE /orders/{id}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.cancel",
+          "line": 65,
+          "label": "calls OrderService.cancel",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.cancel",
+          "line": 46,
+          "label": "writes OrderTable",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderTable",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<DELETE /orders/{id}>",
+        "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.cancel"
+      ],
+      "resources": [
+        {
+          "resource": "db:OrderTable",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderTable",
+          "where": "src/main/kotlin/com/shop/service/OrderService.kt:46"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "src/main/kotlin/com/shop/routing/Routing.kt:63"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "src/main/kotlin/com/shop/routing/Routing.kt:63"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "put-orders-id",
+      "name": "PUT /orders/{id}",
+      "entry_kind": "http_route",
+      "entry_name": "PUT /orders/{id}",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<PUT /orders/{id}>",
+      "framework": "ktor",
+      "method": "PUT",
+      "path": "/orders/{id}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<PUT /orders/{id}>",
+          "line": 68,
+          "label": "PUT /orders/{id} -> <PUT /orders/{id}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.update",
+          "line": 71,
+          "label": "calls OrderService.update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.update",
+          "line": 40,
+          "label": "writes OrderTable",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderTable",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<PUT /orders/{id}>",
+        "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.update"
+      ],
+      "resources": [
+        {
+          "resource": "db:OrderTable",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderTable",
+          "where": "src/main/kotlin/com/shop/service/OrderService.kt:40"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "src/main/kotlin/com/shop/routing/Routing.kt:68"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-orders-id-pay",
+      "name": "POST /orders/{id}/pay",
+      "entry_kind": "http_route",
+      "entry_name": "POST /orders/{id}/pay",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders/{id}/pay>",
+      "framework": "ktor",
+      "method": "POST",
+      "path": "/orders/{id}/pay",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders/{id}/pay>",
+          "line": 56,
+          "label": "POST /orders/{id}/pay -> <POST /orders/{id}/pay>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.pay",
+          "line": 59,
+          "label": "calls OrderService.pay",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 2,
+          "kind": "call",
+          "function": "src/main/kotlin/com/shop/service/PaymentService.kt::PaymentService.charge",
+          "line": 30,
+          "label": "calls PaymentService.charge",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 2,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/service/PaymentService.kt::PaymentService.charge",
+          "line": 16,
+          "label": "sends to payments.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:payments.example.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.pay",
+          "line": 32,
+          "label": "writes OrderTable",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderTable",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<POST /orders/{id}/pay>",
+        "src/main/kotlin/com/shop/service/OrderService.kt::OrderService.pay",
+        "src/main/kotlin/com/shop/service/PaymentService.kt::PaymentService.charge"
+      ],
+      "resources": [
+        {
+          "resource": "db:OrderTable",
+          "op": "write"
+        },
+        {
+          "resource": "http:payments.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (payments.example.com)",
+          "where": "src/main/kotlin/com/shop/service/PaymentService.kt:16"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderTable",
+          "where": "src/main/kotlin/com/shop/service/OrderService.kt:32"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "ktor.authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-ping",
+      "name": "GET /ping",
+      "entry_kind": "http_route",
+      "entry_name": "GET /ping",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /ping>",
+      "framework": "ktor",
+      "method": "GET",
+      "path": "/ping",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<GET /ping>",
+          "line": 83,
+          "label": "GET /ping -> <GET /ping>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<GET /ping>"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "query-search",
+      "name": "QUERY /search",
+      "entry_kind": "http_route",
+      "entry_name": "QUERY /search",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<QUERY /search>",
+      "framework": "ktor",
+      "method": "QUERY",
+      "path": "/search",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<QUERY /search>",
+          "line": 100,
+          "label": "QUERY /search -> <QUERY /search>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<QUERY /search>"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-status-code",
+      "name": "ANY /status/{code}",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /status/{code}",
+      "handler": "src/main/kotlin/com/shop/routing/Routing.kt::<ANY /status/{code}>",
+      "framework": "ktor",
+      "method": "ANY",
+      "path": "/status/{code}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/main/kotlin/com/shop/routing/Routing.kt::<ANY /status/{code}>",
+          "line": 93,
+          "label": "ANY /status/{code} -> <ANY /status/{code}>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/main/kotlin/com/shop/routing/Routing.kt::<ANY /status/{code}>"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "get__legacy_orders",
+      "flow_id": "get-legacy-orders",
+      "description": "GET /<LEGACY_ORDERS>.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "GET",
+      "path": "/<LEGACY_ORDERS>",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "route path could not be resolved; set the real path before exposing"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "list_admin_users",
+      "flow_id": "get-admin-users",
+      "description": "GET /admin/users. Reads UserTable.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/users",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_health",
+      "flow_id": "get-health",
+      "description": "GET /health.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/health",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_orders",
+      "flow_id": "get-orders",
+      "description": "GET /orders. Reads OrderTable.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "object",
+            "description": "String? (structure not inferred -- review); query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_orders",
+      "flow_id": "post-orders",
+      "description": "POST /orders. Changes OrderTable.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "object",
+            "description": "CreateOrderRequest (structure not inferred -- review); request body field"
+          },
+          "X-Idempotency-Key": {
+            "type": "object",
+            "description": "String? (structure not inferred -- review); HTTP header"
+          },
+          "session": {
+            "type": "object",
+            "description": "String? (structure not inferred -- review); HTTP cookie"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_orders_by_id",
+      "flow_id": "delete-orders-id",
+      "description": "DELETE /orders/{id}. Changes OrderTable.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "replace_orders_by_id",
+      "flow_id": "put-orders-id",
+      "description": "PUT /orders/{id}. Changes OrderTable.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PUT",
+      "path": "/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "form": {
+            "type": "object",
+            "description": "Parameters (structure not inferred -- review); form field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "form"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "pay_orders_by_id",
+      "flow_id": "post-orders-id-pay",
+      "description": "POST /orders/{id}/pay. Changes OrderTable, payments.example.com.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/orders/{id}/pay",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "body": {
+            "type": "object",
+            "description": "PaymentRequest (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "body"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_ping",
+      "flow_id": "get-ping",
+      "description": "GET /ping.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/ping",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "query_search",
+      "flow_id": "query-search",
+      "description": "QUERY /search.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "QUERY",
+      "path": "/search",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "object",
+            "description": "String? (structure not inferred -- review); query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method QUERY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_status_by_code",
+      "flow_id": "any-status-code",
+      "description": "ANY /status/{code}.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/status/{code}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ]
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "status-agent",
+        "name": "Status agent",
+        "role": "specialist",
+        "description": "Handles status requests with 0 tools, all read-only.",
+        "domain": "status",
+        "flows": [
+          "any-status-code"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 5 tools; 4 change data and need approval.",
+        "domain": "orders",
+        "flows": [
+          "delete-orders-id",
+          "get-orders",
+          "post-orders",
+          "post-orders-id-pay",
+          "put-orders-id"
+        ],
+        "tool_flows": [
+          "delete-orders-id",
+          "get-orders",
+          "post-orders",
+          "post-orders-id-pay",
+          "put-orders-id"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "users-agent",
+        "name": "Users agent",
+        "role": "specialist",
+        "description": "Handles users requests with 1 tool, all read-only.",
+        "domain": "users",
+        "flows": [
+          "get-admin-users"
+        ],
+        "tool_flows": [
+          "get-admin-users"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "health-agent",
+        "name": "Health agent",
+        "role": "specialist",
+        "description": "Handles health requests with 1 tool, all read-only.",
+        "domain": "health",
+        "flows": [
+          "get-health"
+        ],
+        "tool_flows": [
+          "get-health"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "legacy-orders-agent",
+        "name": "Legacy orders agent",
+        "role": "specialist",
+        "description": "Handles legacy orders requests with 0 tools, all read-only.",
+        "domain": "legacy-orders",
+        "flows": [
+          "get-legacy-orders"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "ping-agent",
+        "name": "Ping agent",
+        "role": "specialist",
+        "description": "Handles ping requests with 1 tool, all read-only.",
+        "domain": "ping",
+        "flows": [
+          "get-ping"
+        ],
+        "tool_flows": [
+          "get-ping"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "search-agent",
+        "name": "Search agent",
+        "role": "specialist",
+        "description": "Handles search requests with 0 tools, all read-only.",
+        "domain": "search",
+        "flows": [
+          "query-search"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-orders-id",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "HTTP DELETE endpoint"
+      },
+      {
+        "flow_id": "post-orders",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes OrderTable"
+      },
+      {
+        "flow_id": "post-orders-id-pay",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "sends data to an external service (payments.example.com)"
+      },
+      {
+        "flow_id": "put-orders-id",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes OrderTable"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "put-orders-id"
+      ],
+      "evidence": [
+        "PUT /orders/{id}: form"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-legacy-orders",
+        "get-orders",
+        "any-status-code"
+      ],
+      "evidence": [
+        "GET /<LEGACY_ORDERS>: order",
+        "GET /orders: order, status",
+        "ANY /status/{code}: status"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 4 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-admin-users",
+          "get-health",
+          "get-orders",
+          "get-ping"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 2 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-orders",
+          "put-orders-id"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 2 write flow(s) that showed none",
+          "Write explicit body schemas for 4 tool(s) whose fields weren't inferred"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 7 specialist agent(s); add 2 high-risk tool(s) (HTTP DELETE endpoint; sends data to an external service) behind human approval on every call, and 2 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 21,
+        "risk": "high_risk",
+        "tool_flows": [
+          "delete-orders-id",
+          "post-orders-id-pay"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

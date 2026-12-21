@@ -1,0 +1,6 @@
+source "https://rubygems.org"
+
+gem "rails", "~> 7.1"
+gem "sidekiq", "~> 7.2"
+gem "stripe", "~> 10.0"
+gem "whenever", require: false

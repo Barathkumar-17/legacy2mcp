@@ -36,6 +36,7 @@ from urllib.parse import urljoin, urlparse
 import zeep
 from zeep.exceptions import Fault, TransportError
 from zeep.helpers import serialize_object
+from zeep.proxy import ServiceProxy
 from zeep.transports import Transport
 from zeep.wsdl.bindings.soap import SoapBinding
 
@@ -135,6 +136,8 @@ class SoapAdapter(BaseAdapter):
         self._oauth_auth: OAuth2BearerAuth | None = None
         # tool name -> (service_name, port_name, operation_name, single_output_field)
         self._tool_index: dict[str, tuple[str, str, str, str | None]] = {}
+        # (service_name, port_name) -> ServiceProxy bound to service_address
+        self._service_overrides: dict[tuple[str, str], Any] = {}
 
     def _get_client(self) -> zeep.Client:
         if self._client is not None:
@@ -196,6 +199,7 @@ class SoapAdapter(BaseAdapter):
                 wsse=self._build_wsse(),
             )
             self._validate_password_text_service_urls(client)
+            overrides = self._build_service_overrides(client)
         except Exception:
             session.close()
             self._oauth_auth = None
@@ -203,7 +207,49 @@ class SoapAdapter(BaseAdapter):
 
         self._session = session
         self._client = client
+        self._service_overrides = overrides
         return self._client
+
+    def _build_service_overrides(self, client: zeep.Client) -> dict[tuple[str, str], Any]:
+        if not self.settings.service_address:
+            return {}
+        overrides: dict[tuple[str, str], Any] = {}
+        for service_name, service in client.wsdl.services.items():
+            for port_name, port in service.ports.items():
+                binding = getattr(port, "binding", None)
+                if not isinstance(binding, SoapBinding):
+                    continue
+                try:
+                    proxy = client.create_service(
+                        binding.name, self.settings.service_address
+                    )
+                except ValueError:
+                    # A WSDL can define the binding in an imported document.
+                    # client.create_service only looks in the root WSDL's
+                    # bindings, so bind the resolved port binding directly.
+                    try:
+                        proxy = ServiceProxy(
+                            client, binding, address=self.settings.service_address
+                        )
+                    except Exception as exc:
+                        raise AdapterError(
+                            f"Could not apply SOAP service_address to binding "
+                            f"'{binding.name}': {exc}"
+                        ) from exc
+                except Exception as exc:
+                    raise AdapterError(
+                        f"Could not apply SOAP service_address to binding "
+                        f"'{binding.name}': {exc}"
+                    ) from exc
+                overrides[(service_name, port_name)] = proxy
+        return overrides
+
+    def _effective_service_address(self, port: Any) -> str:
+        if self.settings.service_address and isinstance(
+            getattr(port, "binding", None), SoapBinding
+        ):
+            return self.settings.service_address
+        return port.binding_options.get("address", "")
 
     def _build_wsse(self) -> Any | None:
         plugins: list[Any] = []
@@ -596,7 +642,7 @@ class SoapAdapter(BaseAdapter):
                     self._operation_is_enabled(name) for name in operations
                 ):
                     continue
-                address = port.binding_options.get("address", "")
+                address = self._effective_service_address(port)
                 if urlparse(address).scheme.lower() == "http":
                     raise AdapterError(
                         "SOAP WS-Security PasswordText requires HTTPS service addresses."
@@ -704,6 +750,7 @@ class SoapAdapter(BaseAdapter):
                                 "wsdl_operation": op_name,
                                 "wsdl_service": service_name,
                                 "wsdl_port": port_name,
+                                "service_address": self._effective_service_address(port),
                                 "single_output_field": single_output_field,
                             },
                         )
@@ -718,9 +765,11 @@ class SoapAdapter(BaseAdapter):
 
         service_name, port_name, op_name, single_output_field = self._tool_index[tool_name]
         client = self._get_client()
-        service_proxy = (
-            client.bind(service_name, port_name) if self._uses_wsse() else client.service
-        )
+        service_proxy = self._service_overrides.get((service_name, port_name))
+        if service_proxy is None:
+            service_proxy = (
+                client.bind(service_name, port_name) if self._uses_wsse() else client.service
+            )
 
         for attempt in (1, 2):
             try:
@@ -759,3 +808,4 @@ class SoapAdapter(BaseAdapter):
         self._client = None
         self._session = None
         self._oauth_auth = None
+        self._service_overrides = {}

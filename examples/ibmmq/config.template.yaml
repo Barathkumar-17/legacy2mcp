@@ -1,0 +1,88 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing IBM MQ queues to an AI agent as an MCP
+# server.
+#
+# The model never names a queue or a queue manager: each queue listed below
+# gets fixed tools,
+#   <id>_browse_<queue>   read-only: browses up to max_messages messages
+#                         without removing any of them
+#   <id>_put_<queue>      a write: puts one JSON message, and only exists
+#                         when allow_write_operations is true
+# ("ORDERS.IN" becomes "ORDERS_IN" in a tool name).
+#
+#     pip install "legacy2mcp[ibmmq]"   # plus IBM's MQ client libraries
+#     export MQ_USER=app
+#     export MQ_PASSWORD=passw0rd
+#     export MQ_KEY_REPO=/var/mqm/ssl/key   # only when TLS is on
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+#
+# The adapter never creates a queue or a queue manager: define ORDERS.IN on
+# the queue manager first.
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: orders_mq
+    type: queue
+    enabled: true
+    config:
+      broker: ibmmq
+
+      # Where to connect: the queue manager, one of its server-connection
+      # channels, and the listener. host + port is the MQI connection name,
+      # "mq.internal(1414)". There is no URL, so no credential can hide in one.
+      queue_manager: QM1
+      channel: L2M.SVRCONN
+      host: mq.internal
+      port: 1414
+
+      # Credentials, read from these environment variables on every call --
+      # never put the values in this file. Both are optional: leave them out
+      # for an unauthenticated client on a channel that allows one.
+      user_env: MQ_USER
+      password_env: MQ_PASSWORD
+
+      # TLS is the channel's SSLCIPH, set on the MQCD, plus the client key
+      # repository (a directory with the key database and its stash file)
+      # named by an environment variable. Drop both lines for plain TCP.
+      ssl_cipher_spec: ANY_TLS12_OR_HIGHER
+      ssl_key_repository_env: MQ_KEY_REPO
+
+      # Putting is a write. Keep this false until you've reviewed which queues
+      # an agent should be able to send to.
+      allow_write_operations: false
+
+      # The longest one browse may wait for a message, and the largest message
+      # a put may send; a longer browsed body is cut short and flagged
+      # body_truncated.
+      timeout_seconds: 5
+      max_body_bytes: 65536
+
+      # Same shape as a `legacy2mcp discover --queue-config` file.
+      queues:
+        - name: ORDERS.IN
+          description: Orders from the order system.
+          direction: both          # read -> browse, write -> put, both -> both
+          max_messages: 10         # most messages one browse returns
+          fields:                  # the put tool's arguments
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+
+        # A browse changes nothing on the queue, so it needs no special care
+        # here. Set peek: false to drop a queue's browse tool while keeping
+        # its put tool, or use direction: write for a queue an agent should
+        # only ever send to.
+        - name: PAYMENT.COMMANDS
+          direction: write
+          fields:
+            - { name: paymentId, type: string, required: true }
+            - { name: amount, type: number, required: true }
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

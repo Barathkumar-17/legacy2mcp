@@ -1,0 +1,1084 @@
+{
+  "schema_version": "1",
+  "project": "plsql_billing",
+  "summary": {
+    "files": 4,
+    "lines": 99,
+    "languages": {
+      "plsql": {
+        "files": 4,
+        "lines": 99
+      }
+    },
+    "frameworks": [
+      "dbms_scheduler",
+      "ords",
+      "plsql"
+    ],
+    "entry_points": 7,
+    "functions": 8,
+    "side_effects": {
+      "db": 4,
+      "email": 1
+    },
+    "flows": 7,
+    "risk": {
+      "read_only": 2,
+      "low_risk_write": 2,
+      "high_risk": 3
+    }
+  },
+  "scan": {
+    "included_files": 4,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "billing.pkb",
+      "language": "plsql",
+      "name": "billing",
+      "lines": 28,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "billing.remove_invoice",
+          "line": 2,
+          "end_line": 5,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DELETE",
+              "line": 4,
+              "detail": "invoices",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.get_balance",
+          "line": 7,
+          "end_line": 15,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "sum"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 12,
+              "detail": "accounts",
+              "verb": "select"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "sum": 10
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.record_invoice",
+          "line": 17,
+          "end_line": 21,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "INSERT",
+              "line": 19,
+              "detail": "invoices",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.cancel_invoice",
+          "line": 23,
+          "end_line": 26,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "remove_invoice"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "remove_invoice": 25
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "billing.pks",
+      "language": "plsql",
+      "name": "billing",
+      "lines": 6,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "jobs.sql",
+      "language": "plsql",
+      "name": "jobs",
+      "lines": 17,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<scheduler_2_0>",
+          "line": 5,
+          "end_line": 13,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "utl_mail.send"
+          ],
+          "side_effects": [
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "utl_mail.send",
+              "line": 7,
+              "detail": "",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "utl_mail.send": 7
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "routes.sql",
+      "language": "plsql",
+      "name": "routes",
+      "lines": 48,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<ords_12_2>",
+          "line": 16,
+          "end_line": 16,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 16,
+              "detail": "invoices",
+              "verb": "select"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "<ords_19_3>",
+          "line": 24,
+          "end_line": 28,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "billing.record_invoice"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "billing.record_invoice": 26
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<ords_36_5>",
+          "line": 41,
+          "end_line": 45,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "billing.cancel_invoice"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "billing.cancel_invoice": 43
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "ords",
+      "handler": "routes.sql::<ords_12_2>",
+      "file": "routes.sql",
+      "line": 12,
+      "name": "GET /billing/invoices",
+      "method": "GET",
+      "path": "/billing/invoices",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ords",
+      "handler": "routes.sql::<ords_19_3>",
+      "file": "routes.sql",
+      "line": 19,
+      "name": "POST /billing/invoices",
+      "method": "POST",
+      "path": "/billing/invoices",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "ords",
+      "handler": "routes.sql::<ords_36_5>",
+      "file": "routes.sql",
+      "line": 36,
+      "name": "DELETE /billing/invoices/cancelled",
+      "method": "DELETE",
+      "path": "/billing/invoices/cancelled",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "dbms_scheduler",
+      "handler": "jobs.sql::<scheduler_2_0>",
+      "file": "jobs.sql",
+      "line": 2,
+      "name": "notify_billing_team",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "plsql",
+      "handler": "billing.pkb::billing.cancel_invoice",
+      "file": "billing.pks",
+      "line": 4,
+      "name": "billing.cancel_invoice",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "plsql",
+      "handler": "billing.pkb::billing.get_balance",
+      "file": "billing.pks",
+      "line": 2,
+      "name": "billing.get_balance",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "plsql",
+      "handler": "billing.pkb::billing.record_invoice",
+      "file": "billing.pks",
+      "line": 3,
+      "name": "billing.record_invoice",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "billing.pkb::billing.cancel_invoice",
+        "target": "billing.pkb::billing.remove_invoice",
+        "kind": "call",
+        "line": 25
+      },
+      {
+        "source": "routes.sql::<ords_19_3>",
+        "target": "billing.pkb::billing.record_invoice",
+        "kind": "call",
+        "line": 26
+      },
+      {
+        "source": "routes.sql::<ords_36_5>",
+        "target": "billing.pkb::billing.cancel_invoice",
+        "kind": "call",
+        "line": 43
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:accounts",
+        "kind": "db",
+        "label": "accounts"
+      },
+      {
+        "id": "db:invoices",
+        "kind": "db",
+        "label": "invoices"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "billing.pkb::billing.get_balance",
+        "resource": "db:accounts",
+        "op": "read"
+      },
+      {
+        "function": "billing.pkb::billing.record_invoice",
+        "resource": "db:invoices",
+        "op": "write"
+      },
+      {
+        "function": "billing.pkb::billing.remove_invoice",
+        "resource": "db:invoices",
+        "op": "write"
+      },
+      {
+        "function": "jobs.sql::<scheduler_2_0>",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "routes.sql::<ords_12_2>",
+        "resource": "db:invoices",
+        "op": "read"
+      }
+    ],
+    "stats": {
+      "internal_calls": 3,
+      "unresolved_calls": 2,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "get-billing-invoices",
+      "name": "GET /billing/invoices",
+      "entry_kind": "http_route",
+      "entry_name": "GET /billing/invoices",
+      "handler": "routes.sql::<ords_12_2>",
+      "framework": "ords",
+      "method": "GET",
+      "path": "/billing/invoices",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.sql::<ords_12_2>",
+          "line": 16,
+          "label": "GET /billing/invoices -> <ords_12_2>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "routes.sql::<ords_12_2>",
+          "line": 16,
+          "label": "reads invoices",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:invoices",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "routes.sql::<ords_12_2>"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-billing-invoices",
+      "name": "POST /billing/invoices",
+      "entry_kind": "http_route",
+      "entry_name": "POST /billing/invoices",
+      "handler": "routes.sql::<ords_19_3>",
+      "framework": "ords",
+      "method": "POST",
+      "path": "/billing/invoices",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.sql::<ords_19_3>",
+          "line": 24,
+          "label": "POST /billing/invoices -> <ords_19_3>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "billing.pkb::billing.record_invoice",
+          "line": 26,
+          "label": "calls billing.record_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "billing.pkb::billing.record_invoice",
+          "line": 19,
+          "label": "writes invoices",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:invoices",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "billing.pkb::billing.record_invoice",
+        "routes.sql::<ords_19_3>"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes invoices",
+          "where": "billing.pkb:19"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "routes.sql:19"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "delete-billing-invoices-cancelled",
+      "name": "DELETE /billing/invoices/cancelled",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /billing/invoices/cancelled",
+      "handler": "routes.sql::<ords_36_5>",
+      "framework": "ords",
+      "method": "DELETE",
+      "path": "/billing/invoices/cancelled",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.sql::<ords_36_5>",
+          "line": 41,
+          "label": "DELETE /billing/invoices/cancelled -> <ords_36_5>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "billing.pkb::billing.cancel_invoice",
+          "line": 43,
+          "label": "calls billing.cancel_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 2,
+          "kind": "call",
+          "function": "billing.pkb::billing.remove_invoice",
+          "line": 25,
+          "label": "calls billing.remove_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 2,
+          "kind": "effect",
+          "function": "billing.pkb::billing.remove_invoice",
+          "line": 4,
+          "label": "writes invoices",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:invoices",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "billing.pkb::billing.cancel_invoice",
+        "billing.pkb::billing.remove_invoice",
+        "routes.sql::<ords_36_5>"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes invoices records",
+          "where": "billing.pkb:4"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "routes.sql:36"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "routes.sql:36"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "notify-billing-team",
+      "name": "notify_billing_team",
+      "entry_kind": "scheduled_job",
+      "entry_name": "notify_billing_team",
+      "handler": "jobs.sql::<scheduler_2_0>",
+      "framework": "dbms_scheduler",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "jobs.sql::<scheduler_2_0>",
+          "line": 5,
+          "label": "notify_billing_team -> <scheduler_2_0>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "jobs.sql::<scheduler_2_0>",
+          "line": 7,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "jobs.sql::<scheduler_2_0>"
+      ],
+      "resources": [
+        {
+          "resource": "email",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "jobs.sql:7"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "billing-cancel-invoice",
+      "name": "billing.cancel_invoice",
+      "entry_kind": "stored_procedure",
+      "entry_name": "billing.cancel_invoice",
+      "handler": "billing.pkb::billing.cancel_invoice",
+      "framework": "plsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "billing.pkb::billing.cancel_invoice",
+          "line": 23,
+          "label": "billing.cancel_invoice -> billing.cancel_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "billing.pkb::billing.remove_invoice",
+          "line": 25,
+          "label": "calls billing.remove_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "billing.pkb::billing.remove_invoice",
+          "line": 4,
+          "label": "writes invoices",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:invoices",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "billing.pkb::billing.cancel_invoice",
+        "billing.pkb::billing.remove_invoice"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes invoices records",
+          "where": "billing.pkb:4"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "billing-get-balance",
+      "name": "billing.get_balance",
+      "entry_kind": "stored_procedure",
+      "entry_name": "billing.get_balance",
+      "handler": "billing.pkb::billing.get_balance",
+      "framework": "plsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "billing.pkb::billing.get_balance",
+          "line": 7,
+          "label": "billing.get_balance -> billing.get_balance",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "billing.pkb::billing.get_balance",
+          "line": 12,
+          "label": "reads accounts",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:accounts",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "billing.pkb::billing.get_balance"
+      ],
+      "resources": [
+        {
+          "resource": "db:accounts",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "billing-record-invoice",
+      "name": "billing.record_invoice",
+      "entry_kind": "stored_procedure",
+      "entry_name": "billing.record_invoice",
+      "handler": "billing.pkb::billing.record_invoice",
+      "framework": "plsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "billing.pkb::billing.record_invoice",
+          "line": 17,
+          "label": "billing.record_invoice -> billing.record_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "billing.pkb::billing.record_invoice",
+          "line": 19,
+          "label": "writes invoices",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:invoices",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "billing.pkb::billing.record_invoice"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes invoices",
+          "where": "billing.pkb:19"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_billing_invoices",
+      "flow_id": "get-billing-invoices",
+      "description": "GET /billing/invoices. Reads invoices.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/billing/invoices",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_billing_invoices",
+      "flow_id": "post-billing-invoices",
+      "description": "POST /billing/invoices. Changes invoices.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/billing/invoices",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "delete_billing_invoices_cancelled",
+      "flow_id": "delete-billing-invoices-cancelled",
+      "description": "DELETE /billing/invoices/cancelled. Changes invoices.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/billing/invoices/cancelled",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "billing-agent",
+        "name": "Billing agent",
+        "role": "specialist",
+        "description": "Handles billing requests with 3 tools; 2 change data and need approval.",
+        "domain": "billing",
+        "flows": [
+          "delete-billing-invoices-cancelled",
+          "get-billing-invoices",
+          "post-billing-invoices"
+        ],
+        "tool_flows": [
+          "delete-billing-invoices-cancelled",
+          "get-billing-invoices",
+          "post-billing-invoices"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 4 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "billing-cancel-invoice",
+          "billing-get-balance",
+          "billing-record-invoice",
+          "notify-billing-team"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-billing-invoices-cancelled",
+        "agent": "billing-agent",
+        "level": "human",
+        "reason": "deletes invoices records"
+      },
+      {
+        "flow_id": "post-billing-invoices",
+        "agent": "billing-agent",
+        "level": "policy",
+        "reason": "writes invoices"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "get-billing-invoices",
+        "post-billing-invoices",
+        "delete-billing-invoices-cancelled",
+        "billing-cancel-invoice",
+        "billing-record-invoice"
+      ],
+      "evidence": [
+        "GET /billing/invoices: invoice",
+        "POST /billing/invoices: invoice",
+        "DELETE /billing/invoices/cancelled: invoice",
+        "billing.cancel_invoice: invoice",
+        "billing.record_invoice: invoice"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-billing-invoices"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-billing-invoices"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 2 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 1 specialist agent(s); add 1 high-risk tool(s) (HTTP DELETE endpoint; deletes invoices records) behind human approval on every call, and 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 10,
+        "risk": "high_risk",
+        "tool_flows": [
+          "delete-billing-invoices-cancelled"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

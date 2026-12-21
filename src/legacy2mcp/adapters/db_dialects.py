@@ -22,7 +22,7 @@ query construction never depends on which dialect is in play -- only
 Calling an allowlisted stored procedure is the one exception: the call
 syntax and the handling of OUT/INOUT parameters differ too much across
 drivers to share one statement shape, so each dialect builds its own
-call in `call_procedure()`. Only Postgres implements it so far.
+call in `call_procedure()`. Postgres, SQL Server and Oracle implement it so far.
 """
 
 from __future__ import annotations
@@ -143,6 +143,10 @@ class ProcedureParamInfo:
     sql_type: str
     mode: str  # "IN" / "OUT" / "INOUT", or "" if the catalog didn't say
     has_default: bool = False  # only set by describe_procedure(); a defaulted IN can be left out
+    # The full type to declare a variable of, length and precision included
+    # (`nvarchar(50)`, `decimal(10, 2)`). Only SQL Server sets it: its OUTPUT
+    # parameters are read back through a declared variable.
+    declared_type: str = ""
 
     @property
     def is_out(self) -> bool:
@@ -159,6 +163,12 @@ class ProcedureInfo:
     name: str
     kind: str  # "procedure" | "function"
     params: list[ProcedureParamInfo]
+    # A function that returns one value rather than a table (SQL Server's
+    # scalar functions); it's selected as a single column named after it.
+    scalar: bool = False
+    # The catalog type of that single value. Only Oracle sets it: a
+    # function's return value is read back through a typed bind variable.
+    return_type: str = ""
 
 
 class ProcedureLookupError(Exception):
@@ -203,6 +213,9 @@ class DbDialect(ABC):
     in db_adapter.py so the allowlist/schema logic has one home."""
 
     name: str = "base"
+    # The schema a procedure is looked up and called in when config doesn't
+    # name one. Only set on the dialects that can call procedures.
+    default_schema: str | None = None
 
     def __init__(self, allow_writes: bool = False):
         # The adapter's allow_write_operations, for a dialect that can open
@@ -246,9 +259,9 @@ class DbDialect(ABC):
         """Catalog entry for exactly one allowlisted procedure or function,
         with each parameter's mode and whether it has a default. Raises
         ProcedureLookupError when there's no single, fully named match.
-        Not abstract: only Postgres implements stored-procedure calling so
-        far, and config validation stops a `procedures:` list on any other
-        dialect before this is reached."""
+        Not abstract: only Postgres, SQL Server and Oracle implement stored-procedure
+        calling so far, and config validation stops a `procedures:` list on
+        any other dialect before this is reached."""
         raise NotImplementedError(f"Stored-procedure calling is not implemented for the '{self.name}' dialect yet.")
 
     def call_procedure(
@@ -325,6 +338,7 @@ class DbDialect(ABC):
 
 class PostgresDialect(DbDialect):
     name = "postgres"
+    default_schema = "public"
 
     def connect(self, dsn: str, timeout_seconds: float) -> Any:
         import psycopg
@@ -491,6 +505,7 @@ class PostgresDialect(DbDialect):
 
 class SqlServerDialect(DbDialect):
     name = "mssql"
+    default_schema = "dbo"
 
     def connect(self, dsn: str, timeout_seconds: float) -> Any:
         import pyodbc
@@ -541,6 +556,193 @@ class SqlServerDialect(DbDialect):
 
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         return self._execute_positional(conn, sql, params)
+
+    def describe_procedure(self, conn: Any, name: str, db_schema: str | None) -> ProcedureInfo:
+        # sys.parameters rather than information_schema: it has the length,
+        # precision and scale a variable declaration needs, and whether a
+        # parameter is a table type. Parameter 0 is a scalar function's
+        # return value. has_default_value is only ever set for CLR routines:
+        # a T-SQL parameter's default lives in the routine's source text,
+        # not the catalog, so every T-SQL IN parameter reads as required.
+        sql = (
+            "SELECT o.type, p.parameter_id, p.name, TYPE_NAME(p.system_type_id), t.name, ts.name, "
+            "  t.is_user_defined, t.is_table_type, p.max_length, p.precision, p.scale, "
+            "  p.is_output, p.has_default_value "
+            "FROM sys.objects o "
+            "JOIN sys.schemas s ON s.schema_id = o.schema_id "
+            "LEFT JOIN sys.parameters p ON p.object_id = o.object_id AND p.parameter_id > 0 "
+            "LEFT JOIN sys.types t ON t.user_type_id = p.user_type_id "
+            "LEFT JOIN sys.schemas ts ON ts.schema_id = t.schema_id "
+            "WHERE s.name = ? AND o.name = ? AND o.type IN ('P', 'PC', 'FN', 'FS', 'IF', 'TF', 'FT') "
+            "ORDER BY p.parameter_id"
+        )
+        schema = db_schema or self.default_schema
+        cur = conn.cursor()
+        cur.execute(sql, (schema, name))
+        rows = cur.fetchall()
+        conn.commit()
+        if not rows:
+            raise ProcedureLookupError(f"'{schema}.{name}' was not found in the live catalog.")
+
+        object_type = rows[0][0].strip()
+        proc = ProcedureInfo(
+            name=name,
+            kind="procedure" if object_type in ("P", "PC") else "function",
+            params=[],
+            scalar=object_type in ("FN", "FS"),
+        )
+        for row in rows:
+            (_, position, param_name, base_type, type_name, type_schema, user_defined, table_type,
+             max_length, precision, scale, is_output, has_default) = row
+            if position is None:
+                continue  # a routine with no parameters at all
+            if not _MSSQL_PARAM_NAME.fullmatch(param_name or ""):
+                raise ProcedureLookupError(
+                    f"'{schema}.{name}' has a parameter named {param_name!r} at position {position}; "
+                    f"only parameters named like @plain_name can be called."
+                )
+            if table_type:
+                raise ProcedureLookupError(
+                    f"'{schema}.{name}' takes a table-valued parameter ({param_name}); "
+                    f"calling one isn't supported yet."
+                )
+            if (base_type or "").lower() in ("cursor", "sql_variant", "table"):
+                raise ProcedureLookupError(
+                    f"'{schema}.{name}' has a {base_type} parameter ({param_name}); calling one isn't supported."
+                )
+            declared = (
+                f"{self.quote_ident(type_schema)}.{self.quote_ident(type_name)}"
+                if user_defined
+                else _mssql_declared_type(base_type, max_length, precision, scale)
+            )
+            proc.params.append(
+                ProcedureParamInfo(
+                    name=param_name[1:],
+                    sql_type=base_type,
+                    # SQL Server has no write-only parameter: an OUTPUT
+                    # parameter also takes the caller's value, so it's INOUT.
+                    # Left out, it's passed as NULL, so it never has to be given.
+                    mode="INOUT" if is_output else "IN",
+                    has_default=bool(is_output or has_default),
+                    declared_type=declared,
+                )
+            )
+        return proc
+
+    def call_procedure(
+        self,
+        conn: Any,
+        proc: ProcedureInfo,
+        db_schema: str | None,
+        arguments: dict[str, Any],
+        read_only: bool,
+    ) -> list[dict[str, Any]]:
+        # Every value is a positional `?`; parameter names were checked
+        # against _MSSQL_PARAM_NAME by describe_procedure() and the routine
+        # name is quoted. pyodbc can't bind an output parameter, so an OUTPUT
+        # parameter goes through a declared variable that's selected at the
+        # end of the batch:
+        #
+        #   SET NOCOUNT ON;
+        #   DECLARE @l2m_out0 nvarchar(200) = ?;
+        #   EXEC "dbo"."apply_discount" @order_id = ?, @note = @l2m_out0 OUTPUT;
+        #   SELECT @l2m_out0 AS "note";
+        #
+        # SQL Server has no read-only transaction: a `read_only` call runs in
+        # the driver's transaction and is rolled back instead of committed,
+        # so whatever it changed is undone.
+        target = self.qualify(proc.name, db_schema or self.default_schema)
+        declares: list[str] = []
+        declare_binds: list[Any] = []
+        call_binds: list[Any] = []
+        if proc.kind == "function":
+            # A T-SQL function takes its arguments by position only, with
+            # DEFAULT standing in for one that's left out.
+            call_args = []
+            for param in proc.params:
+                if param.name in arguments:
+                    call_args.append("?")
+                    call_binds.append(arguments[param.name])
+                else:
+                    call_args.append("DEFAULT")
+            if proc.scalar:
+                statement = f"SELECT {target}({', '.join(call_args)}) AS {self.quote_ident(proc.name)};"
+            else:
+                statement = f"SELECT * FROM {target}({', '.join(call_args)});"
+            batch = statement
+        else:
+            exec_args: list[str] = []
+            selected: list[str] = []
+            for index, param in enumerate(proc.params):
+                if param.returns_value:
+                    variable = f"@l2m_out{index}"
+                    if param.name in arguments:
+                        declares.append(f"DECLARE {variable} {param.declared_type} = ?;")
+                        declare_binds.append(arguments[param.name])
+                    else:
+                        declares.append(f"DECLARE {variable} {param.declared_type};")
+                    exec_args.append(f"@{param.name} = {variable} OUTPUT")
+                    selected.append(f"{variable} AS {self.quote_ident(param.name)}")
+                elif param.name in arguments:
+                    exec_args.append(f"@{param.name} = ?")
+                    call_binds.append(arguments[param.name])
+            lines = ["SET NOCOUNT ON;", *declares, f"EXEC {target} {', '.join(exec_args)};" if exec_args else f"EXEC {target};"]
+            if selected:
+                lines.append(f"SELECT {', '.join(selected)};")
+            batch = "\n".join(lines)
+
+        try:
+            cur = conn.cursor()
+            cur.execute(batch, [*declare_binds, *call_binds])
+            # A procedure may return result sets of its own before the
+            # SELECT of its OUTPUT values, which always comes last. Every set
+            # is read through, so an error the procedure raises after its
+            # first result set still surfaces here.
+            rows: list[dict[str, Any]] = []
+            while True:
+                if cur.description is not None:
+                    rows = self._rows_from_cursor(cur)
+                if not cur.nextset():
+                    break
+            if proc.kind == "procedure" and not any(p.returns_value for p in proc.params):
+                rows = []
+            if read_only:
+                conn.rollback()
+            else:
+                conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return rows
+
+
+# A T-SQL parameter name as SQL Server stores it: `@` and an identifier.
+# It goes into the EXEC text unquoted (a parameter name can't be
+# delimited), so nothing but letters, digits and _ is let through.
+_MSSQL_PARAM_NAME = re.compile(r"@[^\W\d]\w*")
+
+_MSSQL_SIZED_BYTES = ("varchar", "char", "varbinary", "binary")
+_MSSQL_SIZED_CHARS = ("nvarchar", "nchar")
+_MSSQL_PRECISION_SCALE = ("decimal", "numeric")
+_MSSQL_SCALE_ONLY = ("datetime2", "time", "datetimeoffset")
+
+
+def _mssql_declared_type(base_type: str, max_length: int, precision: int, scale: int) -> str:
+    """`nvarchar(50)`, `decimal(10, 2)`, `varbinary(max)` and so on, from a
+    system type's name and sys.parameters' max_length (in bytes, -1 for max),
+    precision and scale."""
+    type_name = (base_type or "").lower()
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", type_name):
+        raise ProcedureLookupError(f"Unexpected SQL Server type name {base_type!r}.")
+    if type_name in _MSSQL_SIZED_BYTES:
+        return f"{type_name}({'max' if max_length == -1 else int(max_length)})"
+    if type_name in _MSSQL_SIZED_CHARS:
+        return f"{type_name}({'max' if max_length == -1 else int(max_length) // 2})"
+    if type_name in _MSSQL_PRECISION_SCALE:
+        return f"{type_name}({int(precision)}, {int(scale)})"
+    if type_name in _MSSQL_SCALE_ONLY:
+        return f"{type_name}({int(scale)})"
+    return type_name
 
 
 class AccessDialect(DbDialect):
@@ -774,7 +976,7 @@ class TeradataDialect(DbDialect):
     def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
         index_types = ", ".join("?" for _ in self.primary_key_index_types)
         sql = (
-            "SELECT TRIM(c.ColumnName), TRIM(c.ColumnType), c.Nullable, c.DefaultValue, c.IdColType, "
+            "SELECT TRIM(c.ColumnName), TRIM(c.ColumnType), c.Nullable, c.DefaultValue, c.IdColType, "  # nosec B608 - identifiers are quoted/allowlisted; values are bound parameters
             "CASE WHEN EXISTS ("
             "  SELECT 1 FROM DBC.IndicesVX i "
             "  WHERE i.DatabaseName = c.DatabaseName AND i.TableName = c.TableName "
@@ -865,7 +1067,7 @@ class FirebirdDialect(DbDialect):
 
     def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
         sql = (
-            f"SELECT TRIM(rf.rdb$field_name), {_FIREBIRD_SQL_TYPE}, "
+            f"SELECT TRIM(rf.rdb$field_name), {_FIREBIRD_SQL_TYPE}, "  # nosec B608 - identifiers are quoted/allowlisted; values are bound parameters
             "CASE WHEN COALESCE(rf.rdb$null_flag, f.rdb$null_flag, 0) = 1 THEN 0 ELSE 1 END, "
             "CASE WHEN rf.rdb$default_source IS NOT NULL OR f.rdb$default_source IS NOT NULL "
             "  OR f.rdb$computed_source IS NOT NULL OR rf.rdb$identity_type IS NOT NULL "
@@ -899,7 +1101,7 @@ class FirebirdDialect(DbDialect):
 
     def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
         sql = (
-            "SELECT CASE WHEN p.rdb$package_name IS NULL THEN TRIM(p.rdb$procedure_name) "
+            "SELECT CASE WHEN p.rdb$package_name IS NULL THEN TRIM(p.rdb$procedure_name) "  # nosec B608 - identifiers are quoted/allowlisted; values are bound parameters
             "  ELSE TRIM(p.rdb$package_name) || '.' || TRIM(p.rdb$procedure_name) END, "
             "'PROCEDURE', "
             f"TRIM(pp.rdb$parameter_name), {_FIREBIRD_SQL_TYPE}, "
@@ -1129,12 +1331,201 @@ class OracleDialect(DbDialect):
         rows = cur.fetchall()
         return self._group_procedure_rows(rows, kind_of=lambda t: "function" if t == "FUNCTION" else "procedure")
 
+    def describe_procedure(self, conn: Any, name: str, db_schema: str | None) -> ProcedureInfo:
+        # A standalone procedure or function: ALL_OBJECTS says which one it
+        # is, ALL_ARGUMENTS lists its parameters (DATA_LEVEL 0 leaves out the
+        # fields of a record or collection argument). A function's return
+        # value is the unnamed row at POSITION 0; a routine with no
+        # parameters has one row whose name and type are both NULL. Names
+        # are upper-cased the way Oracle resolves an unquoted identifier, and
+        # with no schema configured the lookup uses the session's current
+        # schema, which is where an unqualified call resolves too.
+        sql = (
+            "SELECT o.owner, o.object_type, a.position, a.argument_name, a.data_type, a.in_out, a.defaulted "
+            "FROM all_objects o "
+            "LEFT JOIN all_arguments a ON a.owner = o.owner AND a.object_name = o.object_name "
+            "  AND a.package_name IS NULL AND a.data_level = 0 "
+            "WHERE o.owner = NVL(:owner, SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')) AND o.object_name = :name "
+            "  AND o.object_type IN ('PROCEDURE', 'FUNCTION') "
+            "ORDER BY a.position"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, {"owner": db_schema.upper() if db_schema else None, "name": name.upper()})
+        rows = cur.fetchall()
+        if not rows:
+            where = f"{db_schema.upper()}." if db_schema else ""
+            raise ProcedureLookupError(
+                f"'{where}{name.upper()}' was not found in the live catalog as a standalone procedure or "
+                f"function (packaged routines can't be called yet)."
+            )
+
+        owner, object_type = rows[0][0], rows[0][1]
+        qualified = f"{owner}.{name.upper()}"
+        proc = ProcedureInfo(name=name, kind="function" if object_type == "FUNCTION" else "procedure", params=[])
+        for _, _, position, arg_name, data_type, in_out, defaulted in rows:
+            if position is None or (arg_name is None and data_type is None):
+                continue  # a routine with no parameters at all
+            type_name = (data_type or "").upper()
+            if type_name in _ORACLE_UNSUPPORTED_TYPES:
+                what = "returns" if arg_name is None else f"has a parameter {arg_name} of type"
+                raise ProcedureLookupError(
+                    f"'{qualified}' {what} {type_name}; only routines whose parameters and return value "
+                    f"are single values can be called."
+                )
+            if arg_name is None:
+                if position == 0 and proc.kind == "function":
+                    # The return value comes back as one column named after the function.
+                    proc.scalar = True
+                    proc.return_type = type_name
+                    continue
+                raise ProcedureLookupError(
+                    f"'{qualified}' has an unnamed parameter at position {position}; "
+                    f"only routines whose parameters all have names can be called."
+                )
+            if not _ORACLE_PARAM_NAME.fullmatch(arg_name):
+                raise ProcedureLookupError(
+                    f"'{qualified}' has a parameter named {arg_name!r}; only parameters with plain "
+                    f"unquoted names (letters, digits and _) can be called."
+                )
+            mode = (in_out or "IN").upper()
+            proc.params.append(
+                ProcedureParamInfo(
+                    # Exposed in lower case, the way an unquoted name is usually
+                    # written; the call names it in upper case again.
+                    name=arg_name.lower(),
+                    sql_type=type_name,
+                    mode="INOUT" if mode == "IN/OUT" else mode,
+                    has_default=defaulted == "Y",
+                )
+            )
+        return proc
+
+    def call_procedure(
+        self,
+        conn: Any,
+        proc: ProcedureInfo,
+        db_schema: str | None,
+        arguments: dict[str, Any],
+        read_only: bool,
+    ) -> list[dict[str, Any]]:
+        # An anonymous PL/SQL block with named notation, so leaving out a
+        # defaulted IN parameter is safe and the order can't be mixed up:
+        #
+        #   BEGIN "SCOTT"."APPLY_DISCOUNT"(ORDER_ID => :b0, NOTE => :b1); END;
+        #   BEGIN :ret := "SCOTT"."ORDER_TOTAL"(ORDER_ID => :b0); END;
+        #
+        # Bind names are generated, the routine name is quoted, and parameter
+        # names were checked against _ORACLE_PARAM_NAME by describe_procedure().
+        # OUT and IN OUT parameters are bound to typed variables and read back
+        # after the call. A `read_only` call runs in a read-only transaction,
+        # so Oracle refuses any DML the routine attempts, and it's rolled back.
+        target = self.qualify(proc.name, db_schema)
+        cur = conn.cursor()
+        binds: dict[str, Any] = {}
+        call_args: list[str] = []
+        out_vars: dict[str, Any] = {}
+        for param in proc.params:
+            key = f"b{len(binds)}"
+            if param.returns_value:
+                var = _oracle_var(cur, param.sql_type)
+                if param.name in arguments:
+                    var.setvalue(0, arguments[param.name])
+                binds[key] = var
+                out_vars[param.name] = var
+            elif param.name in arguments:
+                binds[key] = arguments[param.name]
+            else:
+                continue
+            call_args.append(f"{param.name.upper()} => :{key}")
+
+        call = f"{target}({', '.join(call_args)})" if call_args else target
+        ret_var = None
+        if proc.kind == "function":
+            ret_var = binds["ret"] = _oracle_var(cur, proc.return_type)
+            block = f"BEGIN :ret := {call}; END;"
+        else:
+            block = f"BEGIN {call}; END;"
+
+        try:
+            if read_only:
+                cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute(block, binds)
+            row = {name: _oracle_value(var.getvalue()) for name, var in out_vars.items()}
+            if read_only:
+                conn.rollback()
+            else:
+                conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        if ret_var is not None:
+            return [{proc.name: _oracle_value(ret_var.getvalue()), **row}]
+        return [row] if row else []
+
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         cur = conn.cursor()
         cur.execute(sql, params)
         rows = self._rows_from_cursor(cur)
         conn.commit()
         return rows
+
+
+# An Oracle parameter name as the catalog stores an unquoted one. It goes
+# into the call text unquoted (named notation), so nothing but letters,
+# digits and _ is let through.
+_ORACLE_PARAM_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+
+# Argument types that aren't a single value: records, collections, objects
+# and cursors can't be passed from (or returned to) a JSON tool call.
+_ORACLE_UNSUPPORTED_TYPES = frozenset(
+    {
+        "REF CURSOR",
+        "PL/SQL RECORD",
+        "PL/SQL TABLE",
+        "PL/SQL INDEX TABLE",
+        "TABLE",
+        "VARRAY",
+        "OBJECT",
+        "REF",
+        "OPAQUE/XMLTYPE",
+        "UNDEFINED",
+    }
+)
+
+
+def _oracle_var(cursor: Any, sql_type: str) -> Any:
+    """A bind variable for an OUT or IN OUT parameter, or a function's
+    return value, typed after the catalog's DATA_TYPE."""
+    import oracledb
+
+    type_name = (sql_type or "").upper()
+    if type_name in ("NUMBER", "INTEGER", "FLOAT", "BINARY_INTEGER", "PLS_INTEGER"):
+        return cursor.var(oracledb.DB_TYPE_NUMBER)
+    if type_name in ("BINARY_FLOAT", "BINARY_DOUBLE"):
+        return cursor.var(oracledb.DB_TYPE_BINARY_DOUBLE)
+    if type_name == "DATE":
+        return cursor.var(oracledb.DB_TYPE_DATE)
+    if type_name.startswith("TIMESTAMP") and "TIME ZONE" in type_name:
+        return cursor.var(oracledb.DB_TYPE_TIMESTAMP_TZ)
+    if type_name.startswith("TIMESTAMP"):
+        return cursor.var(oracledb.DB_TYPE_TIMESTAMP)
+    if type_name in ("BOOLEAN", "PL/SQL BOOLEAN"):
+        return cursor.var(oracledb.DB_TYPE_BOOLEAN)
+    if type_name in ("CLOB", "NCLOB"):
+        return cursor.var(oracledb.DB_TYPE_CLOB)
+    if type_name == "RAW":
+        return cursor.var(oracledb.DB_TYPE_RAW, 32767)
+    if type_name in ("NVARCHAR2", "NCHAR"):
+        return cursor.var(oracledb.DB_TYPE_NVARCHAR, 32767)
+    # VARCHAR2, CHAR and anything else comes back as text.
+    return cursor.var(oracledb.DB_TYPE_VARCHAR, 32767)
+
+
+def _oracle_value(value: Any) -> Any:
+    """A LOB read into a plain str; anything else as the driver gave it."""
+    if hasattr(value, "read"):
+        return value.read()
+    return value
 
 
 class SqliteDialect(DbDialect):
@@ -1167,7 +1558,7 @@ class SqliteDialect(DbDialect):
         # LIKE wildcard, hence the ESCAPE: without it a table called
         # "sqlitedata" would be left out too.
         sql = (
-            f"SELECT name FROM {self.qualify('sqlite_master', db_schema)} "
+            f"SELECT name FROM {self.qualify('sqlite_master', db_schema)} "  # nosec B608 - identifiers are quoted/allowlisted; values are bound parameters
             "WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
             "ORDER BY name"
         )
@@ -1502,6 +1893,291 @@ class OpenEdgeDialect(DbDialect):
         return self._execute_positional(conn, sql, params)
 
 
+class SybaseAseDialect(DbDialect):
+    """SAP Adaptive Server Enterprise (Sybase ASE) through the optional
+    ``pyodbc`` driver. The DSN is an ODBC connection string for the SAP ASE
+    ODBC driver (or an equivalent FreeTDS driver)."""
+
+    name = "sybase"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import pyodbc
+
+        return pyodbc.connect(dsn, timeout=int(timeout_seconds))
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        # In ASE a schema is an object owner. Default to the connecting
+        # user, the way unqualified object names resolve.
+        sql = (
+            "SELECT o.name FROM sysobjects o "
+            "JOIN sysusers u ON o.uid = u.uid "
+            "WHERE o.type = 'U' "
+            "  AND u.name = COALESCE(CAST(? AS varchar(128)), user_name()) "
+            "ORDER BY o.name"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        sql = (
+            "SELECT c.name, t.name, c.status, c.cdefault "
+            "FROM syscolumns c "
+            "JOIN sysobjects o ON c.id = o.id "
+            "JOIN sysusers u ON o.uid = u.uid "
+            "JOIN systypes t ON c.usertype = t.usertype "
+            "WHERE o.type = 'U' AND c.number = 0 AND o.name = ? "
+            "  AND u.name = COALESCE(CAST(? AS varchar(128)), user_name()) "
+            "ORDER BY c.colid"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (table, db_schema))
+        rows = cur.fetchall()
+        if not rows:
+            return []
+        primary_keys = self._primary_key_columns(cur, table, db_schema)
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=sql_type,
+                nullable=bool((status or 0) & 8),
+                has_default=(default_id not in (None, 0)) or bool((status or 0) & 128),
+                primary_key=name in primary_keys,
+            )
+            for name, sql_type, status, default_id in rows
+        ]
+
+    @staticmethod
+    def _primary_key_columns(cur: Any, table: str, db_schema: str | None) -> set[str]:
+        # sysindexes.status bit 2048 marks the primary-key index, and
+        # index_col() names each key column. syskeys is not used because
+        # ASE only fills it through sp_primarykey, not declared constraints.
+        cur.execute(
+            "SELECT i.indid, i.keycnt, u.uid "
+            "FROM sysindexes i "
+            "JOIN sysobjects o ON i.id = o.id "
+            "JOIN sysusers u ON o.uid = u.uid "
+            "WHERE o.type = 'U' AND o.name = ? AND (i.status & 2048) <> 0 "
+            "  AND u.name = COALESCE(CAST(? AS varchar(128)), user_name())",
+            (table, db_schema),
+        )
+        names: set[str] = set()
+        for indid, keycnt, owner_uid in cur.fetchall():
+            if keycnt is None:
+                continue
+            for key_number in range(1, min(int(keycnt), 32) + 1):
+                cur.execute(
+                    "SELECT index_col(?, ?, ?, ?)",
+                    (table, indid, key_number, owner_uid),
+                )
+                for (name,) in cur.fetchall():
+                    if name:
+                        names.add(name)
+        return names
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        # Procedures store their parameters as syscolumns rows in group 1.
+        # status2 = 2 marks a T-SQL OUTPUT parameter, which can also take an
+        # input value, so it is exposed as INOUT.
+        sql = (
+            "SELECT o.name, 'PROCEDURE', c.name, t.name, "
+            "  CASE WHEN c.status2 = 2 THEN 'INOUT' ELSE 'IN' END "
+            "FROM sysobjects o "
+            "JOIN sysusers u ON o.uid = u.uid "
+            "LEFT JOIN syscolumns c ON c.id = o.id AND c.number = 1 "
+            "LEFT JOIN systypes t ON c.usertype = t.usertype "
+            "WHERE o.type = 'P' "
+            "  AND u.name = COALESCE(CAST(? AS varchar(128)), user_name()) "
+            "ORDER BY o.name, c.colid"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "TOP {n}", row_limit)
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        return self._execute_positional(conn, sql, params)
+
+    def quote_ident(self, identifier: str) -> str:
+        # Bracketed identifiers work regardless of the session's
+        # quoted_identifier setting, which is off by default in ASE.
+        return "[" + identifier.replace("]", "]]") + "]"
+
+
+# syscolumns.coltype % 256 -> type name. Codes 40 and 41 are opaque types
+# (LVARCHAR, BLOB, CLOB and the like); for those the real name
+# is in sysxtdtypes. Anything not listed here is passed through as its code.
+_INFORMIX_COLUMN_TYPES: dict[int, str] = {
+    0: "CHAR",
+    1: "SMALLINT",
+    2: "INTEGER",
+    3: "FLOAT",
+    4: "SMALLFLOAT",
+    5: "DECIMAL",
+    6: "SERIAL",
+    7: "DATE",
+    8: "MONEY",
+    10: "DATETIME",
+    11: "BYTE",
+    12: "TEXT",
+    13: "VARCHAR",
+    14: "INTERVAL",
+    15: "NCHAR",
+    16: "NVARCHAR",
+    17: "INT8",
+    18: "SERIAL8",
+    19: "SET",
+    20: "MULTISET",
+    21: "LIST",
+    22: "ROW",
+    23: "COLLECTION",
+    43: "LVARCHAR",
+    45: "BOOLEAN",
+    52: "BIGINT",
+    53: "BIGSERIAL",
+}
+_INFORMIX_OPAQUE_TYPES = (40, 41)
+_INFORMIX_SERIAL_TYPES = (6, 18, 53)
+_INFORMIX_NOT_NULL = 256
+
+
+def _informix_type_name(coltype: int, extended_name: str | None) -> str:
+    base = coltype % 256
+    if base in _INFORMIX_OPAQUE_TYPES and extended_name and extended_name.strip():
+        return extended_name.strip().upper()
+    return _INFORMIX_COLUMN_TYPES.get(base, str(base))
+
+
+def _informix_connection_string(dsn: str) -> str:
+    """The DSN with DELIMIDENT=y added (replacing any DELIMIDENT already in
+    it). A value with no `=` is taken as a data-source name."""
+    if "=" not in dsn:
+        dsn = f"DSN={dsn}"
+    parts = [
+        part for part in _split_odbc_connection_string(dsn)
+        if part.partition("=")[0].strip().casefold() != "delimident"
+    ]
+    parts.append("DELIMIDENT=y")
+    return ";".join(parts)
+
+
+class InformixDialect(DbDialect):
+    """IBM Informix through ``pyodbc`` and IBM's Informix ODBC driver
+    (from the Client SDK). The DSN is an ODBC connection string or a
+    data-source name.
+
+    Identifiers are double-quoted. Informix only reads "name" as an
+    identifier when DELIMIDENT is on, so connect() always turns it on. The
+    side effect is that a named query has to use single quotes for string
+    literals, since "open" would now mean a column called open.
+
+    A schema here is the table owner. Left out, it's the connecting user."""
+
+    name = "informix"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import pyodbc
+
+        # Autocommit, because a database created without logging has no
+        # transactions and refuses a commit.
+        return pyodbc.connect(
+            _informix_connection_string(dsn), timeout=max(1, int(timeout_seconds)), autocommit=True
+        )
+
+    @staticmethod
+    def _table_filter(table: str | None, db_schema: str | None) -> tuple[str, tuple]:
+        # owner is CHAR(32), so it comes back padded with spaces. Two SQL
+        # forms instead of COALESCE(?, USER) so the driver never has to bind
+        # a NULL it can't type.
+        sql = "t.tabid >= 100 AND t.tabtype = 'T'"
+        params: tuple = ()
+        if table is not None:
+            sql += " AND t.tabname = ?"
+            params += (table,)
+        if db_schema:
+            sql += " AND TRIM(t.owner) = ?"
+            params += (db_schema,)
+        else:
+            sql += " AND TRIM(t.owner) = USER"
+        return sql, params
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        where, params = self._table_filter(None, db_schema)
+        cur = conn.cursor()
+        cur.execute(f"SELECT t.tabname FROM systables t WHERE {where} ORDER BY t.tabname", params)
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        where, params = self._table_filter(table, db_schema)
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT c.colno, c.colname, c.coltype, x.name "
+            "FROM syscolumns c "
+            "JOIN systables t ON t.tabid = c.tabid "
+            "LEFT JOIN sysxtdtypes x ON x.extended_id = c.extended_id AND c.extended_id > 0 "
+            f"WHERE {where} "
+            "ORDER BY c.colno",
+            params,
+        )
+        columns = cur.fetchall()
+        if not columns:
+            return []
+
+        cur.execute(
+            "SELECT d.colno FROM sysdefaults d "
+            "JOIN systables t ON t.tabid = d.tabid "
+            f"WHERE {where}",
+            params,
+        )
+        with_default = {r[0] for r in cur.fetchall()}
+
+        # There's no key-column view. The primary key's index lists its
+        # columns as numbers in part1..part16 (negative when the column is
+        # descending, 0 for an unused slot), which match syscolumns.colno.
+        parts = ", ".join(f"i.part{n}" for n in range(1, 17))
+        cur.execute(
+            f"SELECT {parts} FROM sysconstraints k "
+            "JOIN sysindexes i ON i.idxname = k.idxname AND i.tabid = k.tabid "
+            "JOIN systables t ON t.tabid = k.tabid "
+            f"WHERE k.constrtype = 'P' AND {where}",
+            params,
+        )
+        key_columns = {abs(p) for row in cur.fetchall() for p in row if p}
+
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=_informix_type_name(coltype, extended_name),
+                nullable=not coltype & _INFORMIX_NOT_NULL,
+                has_default=colno in with_default or coltype % 256 in _INFORMIX_SERIAL_TYPES,
+                primary_key=colno in key_columns,
+            )
+            for colno, name, coltype, extended_name in columns
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        raise NotImplementedError("Informix SPL routine introspection is not supported yet.")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "FIRST {n}", row_limit)
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        order: list[str] = []
+
+        def _replace(match: re.Match) -> str:
+            order.append(match.group(1))
+            return "?"
+
+        translated = _PARAM_TOKEN.sub(_replace, sql)
+        cur = conn.cursor()
+        cur.execute(translated, [params[name] for name in order])
+        # No commit(): the connection is in autocommit mode (see connect()).
+        return self._rows_from_cursor(cur)
+
+
 _DIALECTS: dict[str, type[DbDialect]] = {
     "postgres": PostgresDialect,
     "mssql": SqlServerDialect,
@@ -1514,6 +2190,8 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "sqlite": SqliteDialect,
     "mysql": MySqlDialect,
     "openedge": OpenEdgeDialect,
+    "sybase": SybaseAseDialect,
+    "informix": InformixDialect,
 }
 
 

@@ -102,6 +102,61 @@ def test_contract_from_spec_captures_enum_and_error_codes():
     assert by_field["tag"].required is False
 
 
+def test_swagger2_json_body_reaches_generated_endpoint():
+    spec = {
+        "swagger": "2.0",
+        "consumes": ["application/json"],
+        "paths": {
+            "/orders": {
+                "post": {
+                    "operationId": "createOrder",
+                    "parameters": [
+                        {"name": "order", "in": "body", "required": True, "schema": {"$ref": "#/definitions/Order"}}
+                    ],
+                }
+            }
+        },
+        "definitions": {
+            "Order": {
+                "type": "object",
+                "required": ["quantity"],
+                "properties": {"quantity": {"type": "integer"}, "rush": {"type": "boolean"}},
+            }
+        },
+    }
+
+    config, _ = build_config_from_contract(contract_from_spec(spec, "swagger.json"))
+    Legacy2McpConfig.model_validate(config)
+    assert config["adapters"][0]["config"]["endpoints"][0]["params"] == [
+        {"name": "quantity", "location": "body", "type": "integer", "required": True},
+        {"name": "rush", "location": "body", "type": "boolean", "required": False},
+    ]
+
+
+def test_swagger2_body_does_not_replace_path_or_query_inputs():
+    spec = {
+        "swagger": "2.0",
+        "consumes": ["application/json"],
+        "paths": {
+            "/orders/{id}": {
+                "put": {
+                    "parameters": [
+                        {"name": "id", "in": "path", "type": "integer", "required": True},
+                        {"name": "version", "in": "query", "type": "string"},
+                        {"name": "order", "in": "body", "schema": {"$ref": "#/definitions/Order"}},
+                    ]
+                }
+            }
+        },
+        "definitions": {
+            "Order": {"properties": {"id": {"type": "string"}, "version": {"type": "integer"}, "rush": {"type": "boolean"}}}
+        },
+    }
+
+    fields = contract_from_spec(spec, "swagger.json").operations[0].fields
+    assert [(f.name, f.location) for f in fields] == [("id", "path"), ("version", "query"), ("rush", "body")]
+
+
 _SWAGGER2_SPEC = {
     "swagger": "2.0",
     "paths": {

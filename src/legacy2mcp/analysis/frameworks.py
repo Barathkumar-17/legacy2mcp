@@ -13,8 +13,9 @@ import re
 from pathlib import Path
 
 PY_FRAMEWORKS = {"flask", "fastapi", "django", "celery"}
-JS_FRAMEWORKS = {"express": "express", "next": "nextjs"}
+JS_FRAMEWORKS = {"express": "express", "next": "nextjs", "fastify": "fastify"}
 JAVA_FRAMEWORKS = {
+    "io.ktor": "ktor",
     "spring-boot": "spring",
     "spring-web": "spring",
     "spring-webmvc": "spring",

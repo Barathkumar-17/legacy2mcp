@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from legacy2mcp.analysis.model import Analysis
+from legacy2mcp.analysis.model import VALID_PARAM_LOCATIONS, Analysis
 from legacy2mcp.analysis.pipeline import run_analysis
 
 FIXTURES = Path(__file__).parent / "fixtures" / "analyze"
@@ -51,6 +51,25 @@ def test_meta_has_no_effect_on_content():
     assert set(analysis.meta) == {"legacy2mcp_version", "generated_at", "ai"}
     assert str(FIXTURES) not in analysis.to_json()
     assert analysis.meta["ai"] is False
+
+
+def test_golden_param_locations_are_valid():
+    golden_files = sorted(GOLDEN.glob("*.json"))
+    assert golden_files, "expected checked-in golden files under tests/golden/analyze"
+
+    def _check(params: list, where: str) -> None:
+        for p in params:
+            assert p["location"] is None or p["location"] in VALID_PARAM_LOCATIONS, (
+                f"{where}: param {p['name']!r} has invalid location {p['location']!r}"
+            )
+
+    for golden_path in golden_files:
+        data = json.loads(golden_path.read_text())
+        for ep in data.get("entry_points", []):
+            _check(ep.get("params", []), f"{golden_path.name} entry_points[{ep.get('name')}]")
+        for mod in data.get("modules", []):
+            for func in mod.get("functions", []):
+                _check(func.get("params", []), f"{golden_path.name} {func.get('qualname')}")
 
 
 def test_rejects_unknown_schema_version():

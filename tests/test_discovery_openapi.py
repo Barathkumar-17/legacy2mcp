@@ -116,6 +116,33 @@ def test_discover_maps_params_and_skips_header_location(monkeypatch):
     assert create_order_params["tags"].needs_review is True  # array type -- not one of our scalars
 
 
+def test_swagger2_body_uses_operation_consumes(monkeypatch):
+    spec = {
+        "swagger": "2.0",
+        "consumes": ["application/xml"],
+        "parameters": {
+            "Order": {"name": "order", "in": "body", "schema": {"properties": {"quantity": {"type": "integer"}}}}
+        },
+        "paths": {
+            "/orders": {
+                "parameters": [{"$ref": "#/parameters/Order"}],
+                "post": {"consumes": ["Application/JSON; charset=utf-8"]},
+                "put": {},
+            }
+        },
+    }
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: _FakeResponse(200, spec))
+
+    routes = {r.method: r for r in openapi.discover("https://api.example.com")}
+    assert [(p.name, p.location, p.type) for p in routes["POST"].params] == [("quantity", "body", "integer")]
+    assert routes["PUT"].params == []
+
+    spec["consumes"] = ["application/json"]
+    spec["paths"]["/orders"]["put"]["consumes"] = ["application/xml"]
+    routes = {r.method: r for r in openapi.discover("https://api.example.com")}
+    assert routes["PUT"].params == []
+
+
 def test_discover_reads_swagger2_parameter_types(monkeypatch):
     spec = {
         "swagger": "2.0",

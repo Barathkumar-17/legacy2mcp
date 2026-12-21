@@ -28,6 +28,11 @@ adapters:
     config:
       wsdl_url: "https://service.example.com/LegacyService?wsdl"
 
+      # Optional endpoint override. Use this when the WSDL was generated
+      # against another host (for example a shared login server) but calls
+      # must go to your instance. The WSDL itself is left untouched.
+      # service_address: "https://service.example.com/LegacyService"
+
       auth:
         type: basic
         username: "svc-mcp-readonly"

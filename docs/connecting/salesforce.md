@@ -16,12 +16,12 @@ Tested on 17 December 2026 with legacy2mcp 0.8.0 against:
 | Org | Developer Edition, Winter '27, REST API `v62.0` |
 | WSDL | Partner WSDL, API `27.0`, as shipped in Salesforce's own `developerforce/Force.com-Toolkit-for-PHP` (`soapclient/partner.wsdl.xml`) |
 | Service address in that WSDL | `https://login.salesforce.com/services/Soap/u/27.0` |
-| Operations `legacy2mcp inspect` exposes from it | 28, listed below |
+| Operations `legacy2mcp inspect` exposes from it | 19, listed below |
 | Authentication | External Client App, OAuth 2.0 client credentials flow, `api` scope |
 
 Verified live against that org:
 
-- `init --wsdl-url` on the Partner WSDL, and `inspect` listing 28 operations.
+- `init --wsdl-url` on the Partner WSDL, and `inspect` listing 19 operations.
 - `login` against `login.salesforce.com`, which returns Salesforce's own
   `INVALID_LOGIN` fault through a clean `AdapterError`. Against the org's own
   instance the same call is answered too, so that org still serves `login()`.
@@ -115,56 +115,50 @@ security:
 ```
 
 `legacy2mcp inspect --config salesforce.yaml` lists the operations the WSDL
-declares. Against the Partner WSDL that is 28 of them:
+declares. Against the Partner WSDL that is 19 of them:
 
 ```text
-login  logout  invalidateSessions  resetPassword  getUserInfo
+login  logout  getUserInfo
 describeSObject  describeSObjects  describeGlobal  describeTabs
 describeLayout  describeSoftphoneLayout  describeDataCategoryGroups
 describeDataCategoryGroupStructures  getDeleted  getUpdated
 getServerTimestamp  query  queryAll  queryMore  search  retrieve
-process  convertLead  merge  upsert  undelete  emptyRecycleBin  sendEmail
 ```
 
 `create`, `update`, `delete` and `setPassword` are absent because
-`allow_write_operations` is `false`. That is not enough on Salesforce: see
-[Operations that write but do not look like it](#operations-that-write-but-do-not-look-like-it).
+`allow_write_operations` is `false`, and so are the nine state-changing operations
+listed under [Operations that write but do not look like it](#operations-that-write-but-do-not-look-like-it).
 
 ## The service address
 
 `login` returns a `serverUrl`, and Salesforce expects every later call to go
-to that URL rather than to the address in the WSDL. The adapter has no
-endpoint setting, so it calls whatever address the WSDL names. Against the
-Partner WSDL, whose address is the login server, a `query` comes back as:
+to that URL rather than to the address in the WSDL. Set the adapter's
+`service_address` to that URL and leave the WSDL unchanged. Against the
+Partner WSDL, whose address is the login server, a `query` with no override
+comes back as:
 
 ```text
 SOAP fault from operation 'query': UNKNOWN_EXCEPTION: Destination URL not
 reset. The URL returned from login must be set in the SforceService
 ```
 
-The workaround is a local copy of the WSDL with the address rewritten to your
-instance ([#240](https://github.com/OWASP/legacy2mcp/issues/240) tracks a
-config setting for it):
-
-```bash
-sed 's#https://login.salesforce.com/services/Soap/u/27.0#https://YOUR_INSTANCE.my.salesforce.com/services/Soap/u/62.0#g' \
-  partner.wsdl > partner-instance.wsdl
-```
+Point the adapter at your instance without editing the WSDL:
 
 ```yaml
 adapters:
   - id: sf
     type: soap
     config:
-      wsdl_url: ./partner-instance.wsdl
+      wsdl_url: ./partner.wsdl
+      service_address: "https://YOUR_INSTANCE.my.salesforce.com/services/Soap/u/62.0"
 ```
 
-The rewrite really does move the request: pointing the address at a closed
-local port produced a connection error naming that port, so the address in the
-WSDL is what gets called. An Enterprise WSDL usually needs the same check
-rather than the same edit: it is generated for your org, so its address may
-already be your instance, but a WSDL generated from the login server carries
-`login.salesforce.com` and needs the rewrite too.
+The override replaces the address used for SOAP calls, and `legacy2mcp inspect`
+shows that effective address in each tool's metadata. When no override is set,
+the address declared in the WSDL is what gets called: pointing it at a closed
+local port produced a connection error naming that port. An Enterprise WSDL
+generated for your org may already carry your instance address; one generated
+from the login server needs the same override.
 
 With the address fixed, the next wall is authentication.
 
@@ -319,8 +313,7 @@ learns the schema from the org rather than from a file.
 
 `allow_write_operations: false` hides operations whose names start with a
 write verb (`create`, `update`, `delete`, `set`, ...). The Partner WSDL has
-nine more operations that change state without one of those prefixes, and they
-stay in the tool list:
+nine more operations that change state without one of those prefixes:
 
 ```text
 sendEmail  resetPassword  merge  upsert  undelete
@@ -330,16 +323,26 @@ emptyRecycleBin  invalidateSessions  process  convertLead
 `sendEmail` sends mail from the org. `resetPassword` resets a user's password.
 `emptyRecycleBin` destroys records permanently. `process` submits records for
 approval and `convertLead` converts leads, both of which change business data.
-Treat a Salesforce config as write-enabled until these are excluded, which is
-the other reason to prefer `include_operations`
-([#241](https://github.com/OWASP/legacy2mcp/issues/241)):
+`send`, `reset`, `merge`, `upsert`, `undelete`, `empty`, `invalidate`,
+`process` and `convert` are in the shared write-verb list, so with
+`allow_write_operations: false` these nine are no longer exposed.
+
+The check is a name prefix, so it also hides a read-only operation that happens
+to start with one of those verbs, such as `ConvertTemperature` or
+`processStatus`. That is the fail-closed direction, and `set` has always
+behaved this way. `include_operations` does not override the check: an adapter
+that needs such an operation exposed sets `allow_write_operations: true` and
+uses `include_operations` to name what it wants, which turns the switch on for
+the whole adapter. A per-operation override is tracked in
+[#241](https://github.com/OWASP/legacy2mcp/issues/241):
 
 ```yaml
 adapters:
   - id: sf
     type: soap
     config:
-      wsdl_url: ./partner-instance.wsdl
+      wsdl_url: ./partner.wsdl
+      service_address: "https://YOUR_INSTANCE.my.salesforce.com/services/Soap/u/62.0"
       allow_write_operations: false
       include_operations:
         - query
@@ -381,12 +384,12 @@ and `sf_getServerTimestamp`.
 
 ## Open gaps
 
-- The adapter has no setting for the SOAP service address, which is why the
-  instance URL needs the WSDL rewrite above
-  ([#240](https://github.com/OWASP/legacy2mcp/issues/240)).
 - The adapter cannot set a SOAP `SessionHeader`, so the SOAP API cannot be
   authenticated at all. Verified on a real org, not inferred.
-- The write-operation check misses the nine operations listed above
+- The write-operation check is a name prefix, so an operation that changes
+  state without a write verb in its name (`archiveRecord`, `purgeRecords`) is
+  still exposed, and a read-only one that starts with a write verb cannot be
+  exposed without `allow_write_operations: true` for the whole adapter
   ([#241](https://github.com/OWASP/legacy2mcp/issues/241)).
 - An Enterprise WSDL generated by a real org was not tested.
 

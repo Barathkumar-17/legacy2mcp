@@ -44,6 +44,9 @@ def test_double_quoted_secrets_in_snippets_are_redacted(tmp_path):
     ("django.views.decorators.csrf.csrf_exempt", False),
     ("myapp.auth.cache_page", False),  # the module name says nothing about the decorator
     ("myapp.sessions.timed", False),
+    ("logOnRequest", False),  # a name that merely contains "onRequest"
+    ("Application.cfc::onRequestStart", True),  # the marker the CFML guard adds
+    ("admin/Application.cfc::onRequest", True),
 ])
 def test_auth_middleware_uses_the_decorator_name(name, expected):
     assert is_auth_middleware(name) is expected
@@ -166,3 +169,20 @@ def test_report_command_rejects_non_object_json(tmp_path, capsys, monkeypatch):
         cli.main()
     assert exc.value.code == 1
     assert "not a readable analysis file" in capsys.readouterr().err
+
+
+def test_a_logging_middleware_named_onrequest_does_not_authenticate(tmp_path):
+    # Treating any "onRequest" middleware as a login check hid the missing-auth
+    # warning on an Express route whose middleware only logs.
+    (tmp_path / "app.js").write_text(
+        "const express = require('express');\n"
+        "const app = express();\n"
+        "function logOnRequest(req, res, next) { console.log(req.method); next(); }\n"
+        "app.post('/orders', logOnRequest, async (req, res) => {\n"
+        "  await db.query('INSERT INTO orders (id) VALUES (?)', [req.body.id]);\n"
+        "  res.json({ ok: true });\n"
+        "});\n")
+    analysis = run_analysis(tmp_path)
+    flow = next(f for f in analysis.flows if f.path == "/orders")
+    assert flow.authenticated is False
+    assert any("no authentication" in reason.text for reason in flow.reasons)

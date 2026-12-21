@@ -46,7 +46,7 @@ shows where everything lives.
 
 ## Docs and fixtures
 
-15. **A Fastify fixture app** under `tests/fixtures/analyze/` with a golden file,
-    plus Fastify route detection.
-16. **A "how risk is decided" table** in `docs/analyze.md` generated from
-    `risk/rules.py` (one row per side-effect kind and op).
+15. ~~**A Fastify fixture app** under `tests/fixtures/analyze/` with a golden file,
+    plus Fastify route detection.~~ Done (#293).
+16. ~~**A "how risk is decided" table** in `docs/analyze.md` generated from
+    `risk/rules.py` (one row per side-effect kind and op).~~ Done (#289).

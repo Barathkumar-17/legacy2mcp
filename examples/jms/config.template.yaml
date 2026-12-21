@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing JMS queues and topics to an AI agent
+# as an MCP server (ActiveMQ / Artemis over STOMP).
+#
+# The LLM never names a destination: each one below gets fixed tools,
+#   <id>_browse_<queue>  read-only: returns up to max_messages waiting
+#                        messages and closes without acknowledging them
+#   <id>_send_<dest>     a write: sends one JSON message, and only exists
+#                        when allow_write_operations is true
+# ("order-events" becomes "order_events" in a tool name.)
+#
+#     pip install "legacy2mcp[jms]"
+#     export ORDERS_JMS_URL='stomp://user:***@broker.internal:61613'
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: orders_jms
+    type: jms
+    enabled: true
+    config:
+      # STOMP URL, read from this environment variable on every call.
+      # Use stomp+ssl:// for TLS (default port 61614); never put the URL
+      # or password in this file.
+      url_env: ORDERS_JMS_URL
+
+      # Sending is a write. Keep this false until you've reviewed which
+      # destinations an agent should be able to send to.
+      allow_write_operations: false
+
+      # Bounds the STOMP handshake, a browse wait, and a send receipt wait.
+      timeout_seconds: 5
+
+      # Largest message a send may publish; a longer browsed body is cut
+      # short and flagged body_truncated.
+      max_body_bytes: 65536
+
+      destinations:
+        - name: order-events
+          kind: queue              # queue or topic (topics are send-only)
+          description: Published when an order's status changes.
+          direction: both          # read -> browse, write -> send, both -> both
+          max_messages: 10         # most messages one browse returns
+          fields:                  # the send tool's arguments
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+
+        # Browsing subscribes with client acknowledgement and closes without
+        # ACKing. The broker requeues unacknowledged messages, which can mark
+        # them redelivered and count toward a delivery limit. On a queue where
+        # that matters, set browse: false or use direction: write.
+        - name: payment-commands
+          direction: write
+          fields:
+            - { name: paymentId, type: string, required: true }
+            - { name: amount, type: number, required: true }
+
+        # Topics are send-only; a plain topic subscription only sees messages
+        # published after subscribing.
+        - name: events
+          kind: topic
+          direction: write
+          fields:
+            - { name: kind, type: string, required: true }
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

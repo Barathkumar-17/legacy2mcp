@@ -286,3 +286,14 @@ async def test_named_queries_do_not_go_through_the_limit_hook(db_path):
     assert dialect.statements == ["SELECT id FROM orders"]
     assert len(rows) == 2
     adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_select_rejects_filter_name_outside_allowed_columns(db_path):
+    """Filter names are interpolated into SQL text; unknown names must never reach it."""
+    table = DbTableSettings.model_validate({"name": "orders", "operations": ["select"]})
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+    adapter.discover_tools()
+    with pytest.raises(AdapterError):
+        await adapter.invoke("db_select_orders", {"status = 1 OR 1": "x"})
+    adapter.close()

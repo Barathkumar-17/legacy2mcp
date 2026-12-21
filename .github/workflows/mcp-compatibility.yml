@@ -18,8 +18,11 @@ name: MCP compatibility
 #   as a success;
 # - a tool error passes with a warning only when the audit log shows the
 #   Petstore side failed (a 5xx answer, a timeout, a connection or DNS
-#   failure) and legacy2mcp reported it as a clean tool error. Any other
-#   error -- a crash, a 4xx, a schema or validation problem -- fails.
+#   failure, or a 403/429 -- the demo blocking or rate-limiting GitHub's
+#   runners, which it does for hours at a time too) and legacy2mcp reported
+#   it as a clean tool error. Any other error -- a crash, another 4xx such
+#   as 400/404/422 that would mean a malformed request, a schema or
+#   validation problem -- fails.
 #
 # Newer Inspector releases exit non-zero (code 5, "tool_is_error") when a
 # tool returns isError, instead of printing the result; both shapes are
@@ -125,7 +128,8 @@ jobs:
           error = last.get("error", "") if last["event"] == "tool_call_error" else ""
           outage = re.compile(
               r"HTTP error calling .*("
-              r"\b5\d\d Server Error\b|Max retries exceeded|Connection(Error| refused| reset|Pool)"
+              r"\b5\d\d Server Error\b|\b(403|429) Client Error\b"
+              r"|Max retries exceeded|Connection(Error| refused| reset|Pool)"
               r"|timed out|Timeout|NameResolution|Name or service not known|RemoteDisconnected"
               r")"
           )

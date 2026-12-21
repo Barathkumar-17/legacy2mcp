@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import itertools
+import random
 import textwrap
+import time
 from pathlib import Path
 
 from legacy2mcp.analysis.model import Param
 from legacy2mcp.analysis.pipeline import run_analysis
-from legacy2mcp.analysis.tools.propose import input_schema, json_type, tool_name
+from legacy2mcp.analysis.tools.propose import (
+    _PLACEHOLDER_MARKER_RE,
+    _strip_placeholder_markers,
+    input_schema,
+    json_type,
+    tool_name,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "analyze"
 
@@ -87,6 +96,9 @@ def test_json_types_and_schema():
         "additionalProperties": False,
         "required": ["id"],
     }
+    header_cookie = input_schema([Param("token", "str", True, "header"), Param("sid", "str", True, "cookie")])
+    assert header_cookie["properties"]["token"]["description"] == "HTTP header"
+    assert header_cookie["properties"]["sid"]["description"] == "HTTP cookie"
 
 
 def test_writes_start_excluded_and_reads_included():
@@ -104,3 +116,28 @@ def test_non_http_flows_get_no_tools_and_any_method_is_not_exposable(tmp_path):
     (tmp_path / "urls.py").write_text("from django.urls import path\nfrom ext import v\nurlpatterns = [path('x/', v.view)]\n")
     (tool,) = run_analysis(tmp_path).tools
     assert not tool.exposable and not tool.include
+
+
+def test_placeholder_marker_strip_matches_the_regex():
+    # F4: the linear strip removes exactly what `<[^>]*>` removes -- every
+    # string of length 0-5 over a 9-character alphabet (66,430 strings) and
+    # 2,000 pseudo-random longer ones agree -- and a long `<` run without
+    # `>` (which made the regex x4-per-doubling quadratic) is linear and
+    # kept unchanged.
+    alphabet = "<>{}?./ a"
+    strings = [
+        "".join(chars)
+        for length in range(6)
+        for chars in itertools.product(alphabet, repeat=length)
+    ]
+    assert len(strings) == 66_430
+    for s in strings:
+        assert _strip_placeholder_markers(s) == _PLACEHOLDER_MARKER_RE.sub("", s)
+    rng = random.Random(1234)
+    for _ in range(2_000):
+        s = "".join(rng.choice(alphabet) for _ in range(30))
+        assert _strip_placeholder_markers(s) == _PLACEHOLDER_MARKER_RE.sub("", s)
+    long = "/" + "<" * 200_000
+    start = time.perf_counter()
+    assert _strip_placeholder_markers(long) == long
+    assert time.perf_counter() - start < 1.0

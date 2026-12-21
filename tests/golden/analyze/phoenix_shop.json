@@ -1,0 +1,2193 @@
+{
+  "schema_version": "1",
+  "project": "phoenix_shop",
+  "summary": {
+    "files": 5,
+    "lines": 60,
+    "languages": {
+      "elixir": {
+        "files": 5,
+        "lines": 60
+      }
+    },
+    "frameworks": [
+      "oban",
+      "phoenix"
+    ],
+    "entry_points": 14,
+    "functions": 13,
+    "side_effects": {
+      "db": 8,
+      "file": 1,
+      "http_out": 1,
+      "payment": 1
+    },
+    "flows": 14,
+    "risk": {
+      "read_only": 5,
+      "low_risk_write": 7,
+      "high_risk": 2
+    }
+  },
+  "scan": {
+    "included_files": 5,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "lib/shop/orders.ex",
+      "language": "elixir",
+      "name": "Shop.Orders",
+      "lines": 17,
+      "imports": {
+        "Shop.Orders::Repo": "Shop.Repo"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Shop.Orders.create",
+          "line": 5,
+          "end_line": 11,
+          "params": [
+            {
+              "name": "attrs",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Order.changeset",
+            "Repo.insert",
+            "Shop.Mailer.receipt",
+            "Shop.Payments.charge",
+            "with"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Repo.insert",
+              "line": 6,
+              "detail": "",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "with/1": 6,
+            "Shop.Mailer.receipt/1": 8,
+            "Shop.Payments.charge/1": 7,
+            "Repo.insert/1": 6,
+            "Order.changeset/2": 6
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Shop.Orders.list",
+          "line": 3,
+          "end_line": 3,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Repo.all"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Repo.all",
+              "line": 3,
+              "detail": "",
+              "verb": "all"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Repo.all/1": 3
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Shop.Orders.lookup",
+          "line": 16,
+          "end_line": 16,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Order.by_id",
+            "Repo.one"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Repo.one",
+              "line": 16,
+              "detail": "",
+              "verb": "one"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Repo.one/1": 16,
+            "Order.by_id/1": 16
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Shop.Orders.quick_create",
+          "line": 13,
+          "end_line": 13,
+          "params": [
+            {
+              "name": "attrs",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Order.changeset",
+            "Repo.insert"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Repo.insert",
+              "line": 13,
+              "detail": "",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Repo.insert/1": 13,
+            "Order.changeset/2": 13
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Shop.Orders.update",
+          "line": 15,
+          "end_line": 15,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "attrs",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Repo.get",
+            "Repo.update"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Repo.update",
+              "line": 15,
+              "detail": "",
+              "verb": "update"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Repo.get",
+              "line": 15,
+              "detail": "",
+              "verb": "get"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Repo.update/2": 15,
+            "Repo.get/2": 15
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/shop/payments.ex",
+      "language": "elixir",
+      "name": "Shop.Payments",
+      "lines": 5,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Shop.Payments.charge",
+          "line": 2,
+          "end_line": 2,
+          "params": [
+            {
+              "name": "order",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Stripe.PaymentIntent.create",
+            "order.total"
+          ],
+          "side_effects": [
+            {
+              "kind": "payment",
+              "op": "write",
+              "call": "Stripe.PaymentIntent.create",
+              "line": 2,
+              "detail": "",
+              "verb": "create"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Stripe.PaymentIntent.create/1": 2,
+            "order.total/0": 2
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Shop.Payments.export",
+          "line": 4,
+          "end_line": 4,
+          "params": [
+            {
+              "name": "path",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "body",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "File.write"
+          ],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "File.write",
+              "line": 4,
+              "detail": "",
+              "verb": "write"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "File.write/2": 4
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Shop.Payments.notify",
+          "line": 3,
+          "end_line": 3,
+          "params": [
+            {
+              "name": "url",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Req.post"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "Req.post",
+              "line": 3,
+              "detail": "",
+              "verb": "POST"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Req.post/2": 3
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/shop/workers/reconcile_worker.ex",
+      "language": "elixir",
+      "name": "Shop.Workers.ReconcileWorker",
+      "lines": 4,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Shop.Workers.ReconcileWorker.perform",
+          "line": 3,
+          "end_line": 3,
+          "params": [
+            {
+              "name": "_job",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Repo.all",
+            "Repo.transaction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Repo.transaction",
+              "line": 3,
+              "detail": "",
+              "verb": "transaction"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Repo.all",
+              "line": 3,
+              "detail": "",
+              "verb": "all"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Repo.transaction/1": 3,
+            "Repo.all/1": 3
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/shop_web/controllers/order_controller.ex",
+      "language": "elixir",
+      "name": "ShopWeb.OrderController",
+      "lines": 11,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "ShopWeb.OrderController.create",
+          "line": 4,
+          "end_line": 6,
+          "params": [
+            {
+              "name": "conn",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "params",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Shop.Orders.create"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Shop.Orders.create/1": 5
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ShopWeb.OrderController.index",
+          "line": 2,
+          "end_line": 2,
+          "params": [
+            {
+              "name": "conn",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "_params",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Shop.Orders.list"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Shop.Orders.list/0": 2
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ShopWeb.OrderController.quick_create",
+          "line": 8,
+          "end_line": 8,
+          "params": [
+            {
+              "name": "conn",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "params",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Shop.Orders.quick_create"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Shop.Orders.quick_create/1": 8
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ShopWeb.OrderController.update",
+          "line": 10,
+          "end_line": 10,
+          "params": [
+            {
+              "name": "conn",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "params",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Shop.Orders.update"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Shop.Orders.update/2": 10
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/shop_web/router.ex",
+      "language": "elixir",
+      "name": "ShopWeb.Router",
+      "lines": 23,
+      "imports": {
+        "ShopWeb.Router::OrderController": "ShopWeb.OrderController",
+        "ShopWeb.Router::SessionController": "ShopWeb.SessionController"
+      },
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.create",
+      "file": "lib/shop_web/router.ex",
+      "line": 15,
+      "name": "POST /api/admin/orders",
+      "method": "POST",
+      "path": "/api/admin/orders",
+      "params": [
+        {
+          "name": "params",
+          "type": null,
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.index",
+      "file": "lib/shop_web/router.ex",
+      "line": 11,
+      "name": "GET /api/orders",
+      "method": "GET",
+      "path": "/api/orders",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.update",
+      "file": "lib/shop_web/router.ex",
+      "line": 18,
+      "name": "PUT /api/orders/:id",
+      "method": "PUT",
+      "path": "/api/orders/:id",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "params",
+          "type": null,
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.quick_create",
+      "file": "lib/shop_web/router.ex",
+      "line": 12,
+      "name": "POST /api/orders/quick",
+      "method": "POST",
+      "path": "/api/orders/quick",
+      "params": [
+        {
+          "name": "params",
+          "type": null,
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.index",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "GET /api/users",
+      "method": "GET",
+      "path": "/api/users",
+      "params": [],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.create",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "POST /api/users",
+      "method": "POST",
+      "path": "/api/users",
+      "params": [],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.delete",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "DELETE /api/users/:id",
+      "method": "DELETE",
+      "path": "/api/users/:id",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.show",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "GET /api/users/:id",
+      "method": "GET",
+      "path": "/api/users/:id",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.update",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "PATCH /api/users/:id",
+      "method": "PATCH",
+      "path": "/api/users/:id",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.update",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "PUT /api/users/:id",
+      "method": "PUT",
+      "path": "/api/users/:id",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.edit",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "GET /api/users/:id/edit",
+      "method": "GET",
+      "path": "/api/users/:id/edit",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "UserController.new",
+      "file": "lib/shop_web/router.ex",
+      "line": 19,
+      "name": "GET /api/users/new",
+      "method": "GET",
+      "path": "/api/users/new",
+      "params": [],
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "phoenix",
+      "handler": "ShopWeb.SessionController.create",
+      "file": "lib/shop_web/router.ex",
+      "line": 22,
+      "name": "POST /login",
+      "method": "POST",
+      "path": "/login",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "oban",
+      "handler": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+      "file": "lib/shop/workers/reconcile_worker.ex",
+      "line": 3,
+      "name": "Oban Shop.Workers.ReconcileWorker.perform",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "_job",
+          "type": null,
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "lib/shop/orders.ex::Shop.Orders.create",
+        "target": "lib/shop/payments.ex::Shop.Payments.charge",
+        "kind": "call",
+        "line": 7
+      },
+      {
+        "source": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.create",
+        "target": "lib/shop/orders.ex::Shop.Orders.create",
+        "kind": "call",
+        "line": 5
+      },
+      {
+        "source": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.index",
+        "target": "lib/shop/orders.ex::Shop.Orders.list",
+        "kind": "call",
+        "line": 2
+      },
+      {
+        "source": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.quick_create",
+        "target": "lib/shop/orders.ex::Shop.Orders.quick_create",
+        "kind": "call",
+        "line": 8
+      },
+      {
+        "source": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.update",
+        "target": "lib/shop/orders.ex::Shop.Orders.update",
+        "kind": "call",
+        "line": 10
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "lib/shop_web/router.ex",
+        "target": "lib/shop_web/controllers/order_controller.ex",
+        "names": [
+          "ShopWeb.Router::OrderController"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "db",
+        "kind": "db",
+        "label": "database"
+      },
+      {
+        "id": "file",
+        "kind": "file",
+        "label": "filesystem"
+      },
+      {
+        "id": "http:external",
+        "kind": "http_out",
+        "label": "external HTTP"
+      },
+      {
+        "id": "payment",
+        "kind": "payment",
+        "label": "payments"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "lib/shop/orders.ex::Shop.Orders.create",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "lib/shop/orders.ex::Shop.Orders.list",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/shop/orders.ex::Shop.Orders.lookup",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/shop/orders.ex::Shop.Orders.quick_create",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "lib/shop/orders.ex::Shop.Orders.update",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/shop/orders.ex::Shop.Orders.update",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "lib/shop/payments.ex::Shop.Payments.charge",
+        "resource": "payment",
+        "op": "write"
+      },
+      {
+        "function": "lib/shop/payments.ex::Shop.Payments.export",
+        "resource": "file",
+        "op": "write"
+      },
+      {
+        "function": "lib/shop/payments.ex::Shop.Payments.notify",
+        "resource": "http:external",
+        "op": "write"
+      },
+      {
+        "function": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+        "resource": "db",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 5,
+      "unresolved_calls": 17,
+      "external_packages": [
+        "Shop",
+        "ShopWeb"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "post-api-admin-orders",
+      "name": "POST /api/admin/orders",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/admin/orders",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.create",
+      "framework": "phoenix",
+      "method": "POST",
+      "path": "/api/admin/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.create",
+          "line": 4,
+          "label": "POST /api/admin/orders -> ShopWeb.OrderController.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/shop/orders.ex::Shop.Orders.create",
+          "line": 5,
+          "label": "calls Shop.Orders.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/shop/orders.ex::Shop.Orders.create",
+          "line": 6,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 2,
+          "kind": "call",
+          "function": "lib/shop/payments.ex::Shop.Payments.charge",
+          "line": 7,
+          "label": "calls Shop.Payments.charge",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 2,
+          "kind": "effect",
+          "function": "lib/shop/payments.ex::Shop.Payments.charge",
+          "line": 2,
+          "label": "charges/changes via payments",
+          "effect_kind": "payment",
+          "op": "write",
+          "resource": "payment",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "lib/shop/orders.ex::Shop.Orders.create",
+        "lib/shop/payments.ex::Shop.Payments.charge",
+        "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.create"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        },
+        {
+          "resource": "payment",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "lib/shop/orders.ex:6"
+        },
+        {
+          "level": "high_risk",
+          "text": "moves money through a payment provider (Stripe.PaymentIntent.create)",
+          "where": "lib/shop/payments.ex:2"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-orders",
+      "name": "GET /api/orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/orders",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.index",
+      "framework": "phoenix",
+      "method": "GET",
+      "path": "/api/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.index",
+          "line": 2,
+          "label": "GET /api/orders -> ShopWeb.OrderController.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/shop/orders.ex::Shop.Orders.list",
+          "line": 2,
+          "label": "calls Shop.Orders.list",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/shop/orders.ex::Shop.Orders.list",
+          "line": 3,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/shop/orders.ex::Shop.Orders.list",
+        "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.index"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "put-api-orders-id",
+      "name": "PUT /api/orders/:id",
+      "entry_kind": "http_route",
+      "entry_name": "PUT /api/orders/:id",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.update",
+      "framework": "phoenix",
+      "method": "PUT",
+      "path": "/api/orders/:id",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.update",
+          "line": 10,
+          "label": "PUT /api/orders/:id -> ShopWeb.OrderController.update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/shop/orders.ex::Shop.Orders.update",
+          "line": 10,
+          "label": "calls Shop.Orders.update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/shop/orders.ex::Shop.Orders.update",
+          "line": 15,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/shop/orders.ex::Shop.Orders.update",
+          "line": 15,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/shop/orders.ex::Shop.Orders.update",
+        "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.update"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "lib/shop/orders.ex:15"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-orders-quick",
+      "name": "POST /api/orders/quick",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/orders/quick",
+      "handler": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.quick_create",
+      "framework": "phoenix",
+      "method": "POST",
+      "path": "/api/orders/quick",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.quick_create",
+          "line": 8,
+          "label": "POST /api/orders/quick -> ShopWeb.OrderController.quick_create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/shop/orders.ex::Shop.Orders.quick_create",
+          "line": 8,
+          "label": "calls Shop.Orders.quick_create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/shop/orders.ex::Shop.Orders.quick_create",
+          "line": 13,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "lib/shop/orders.ex::Shop.Orders.quick_create",
+        "lib/shop_web/controllers/order_controller.ex::ShopWeb.OrderController.quick_create"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "lib/shop/orders.ex:13"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "lib/shop_web/router.ex:12"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-api-users",
+      "name": "GET /api/users",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/users",
+      "handler": "UserController.index",
+      "framework": "phoenix",
+      "method": "GET",
+      "path": "/api/users",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-users",
+      "name": "POST /api/users",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/users",
+      "handler": "UserController.create",
+      "framework": "phoenix",
+      "method": "POST",
+      "path": "/api/users",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "write route handler is unresolved; effects and risk are unverified",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "delete-api-users-id",
+      "name": "DELETE /api/users/:id",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /api/users/:id",
+      "handler": "UserController.delete",
+      "framework": "phoenix",
+      "method": "DELETE",
+      "path": "/api/users/:id",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "high_risk",
+          "text": "write route handler is unresolved; effects and risk are unverified",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-users-id",
+      "name": "GET /api/users/:id",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/users/:id",
+      "handler": "UserController.show",
+      "framework": "phoenix",
+      "method": "GET",
+      "path": "/api/users/:id",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "patch-api-users-id",
+      "name": "PATCH /api/users/:id",
+      "entry_kind": "http_route",
+      "entry_name": "PATCH /api/users/:id",
+      "handler": "UserController.update",
+      "framework": "phoenix",
+      "method": "PATCH",
+      "path": "/api/users/:id",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "write route handler is unresolved; effects and risk are unverified",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "put-api-users-id",
+      "name": "PUT /api/users/:id",
+      "entry_kind": "http_route",
+      "entry_name": "PUT /api/users/:id",
+      "handler": "UserController.update",
+      "framework": "phoenix",
+      "method": "PUT",
+      "path": "/api/users/:id",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "write route handler is unresolved; effects and risk are unverified",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-users-id-edit",
+      "name": "GET /api/users/:id/edit",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/users/:id/edit",
+      "handler": "UserController.edit",
+      "framework": "phoenix",
+      "method": "GET",
+      "path": "/api/users/:id/edit",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-users-new",
+      "name": "GET /api/users/new",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/users/new",
+      "handler": "UserController.new",
+      "framework": "phoenix",
+      "method": "GET",
+      "path": "/api/users/new",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "phoenix.pipeline:auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-login",
+      "name": "POST /login",
+      "entry_kind": "http_route",
+      "entry_name": "POST /login",
+      "handler": "ShopWeb.SessionController.create",
+      "framework": "phoenix",
+      "method": "POST",
+      "path": "/login",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:22"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "write route handler is unresolved; effects and risk are unverified",
+          "where": "lib/shop_web/router.ex:22"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "oban-shop-workers-reconcileworker-perform",
+      "name": "Oban Shop.Workers.ReconcileWorker.perform",
+      "entry_kind": "scheduled_job",
+      "entry_name": "Oban Shop.Workers.ReconcileWorker.perform",
+      "handler": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+      "framework": "oban",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+          "line": 3,
+          "label": "Oban Shop.Workers.ReconcileWorker.perform -> Shop.Workers.ReconcileWorker.perform",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+          "line": 3,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform",
+          "line": 3,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/shop/workers/reconcile_worker.ex::Shop.Workers.ReconcileWorker.perform"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "lib/shop/workers/reconcile_worker.ex:3"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "create_admin_orders",
+      "flow_id": "post-api-admin-orders",
+      "description": "POST /api/admin/orders. Changes database, payments.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/admin/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "params"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_orders",
+      "flow_id": "get-api-orders",
+      "description": "GET /api/orders. Reads database.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "replace_orders__id",
+      "flow_id": "put-api-orders-id",
+      "description": "PUT /api/orders/:id. Changes database.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PUT",
+      "path": "/api/orders/:id",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "params": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "params"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "quick_orders",
+      "flow_id": "post-api-orders-quick",
+      "description": "POST /api/orders/quick. Changes database.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/orders/quick",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "params"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "list_users",
+      "flow_id": "get-api-users",
+      "description": "GET /api/users.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/users",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "create_users",
+      "flow_id": "post-api-users",
+      "description": "POST /api/users.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/users",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete",
+        "write route risk is unverified because its handler could not be resolved"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "delete_users__id",
+      "flow_id": "delete-api-users-id",
+      "description": "DELETE /api/users/:id.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/api/users/:id",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete",
+        "write route risk is unverified because its handler could not be resolved"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_users__id",
+      "flow_id": "get-api-users-id",
+      "description": "GET /api/users/:id.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/users/:id",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "update_users__id",
+      "flow_id": "patch-api-users-id",
+      "description": "PATCH /api/users/:id.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PATCH",
+      "path": "/api/users/:id",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete",
+        "write route risk is unverified because its handler could not be resolved"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "replace_users__id",
+      "flow_id": "put-api-users-id",
+      "description": "PUT /api/users/:id.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PUT",
+      "path": "/api/users/:id",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete",
+        "write route risk is unverified because its handler could not be resolved"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_users__id_edit",
+      "flow_id": "get-api-users-id-edit",
+      "description": "GET /api/users/:id/edit.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/users/:id/edit",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_users_new",
+      "flow_id": "get-api-users-new",
+      "description": "GET /api/users/new.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/users/new",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "login",
+      "flow_id": "post-login",
+      "description": "POST /login.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/login",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "handler not resolved; inputs may be incomplete",
+        "write route risk is unverified because its handler could not be resolved"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "users-agent",
+        "name": "Users agent",
+        "role": "specialist",
+        "description": "Handles users requests with 8 tools; 4 change data and need approval.",
+        "domain": "users",
+        "flows": [
+          "delete-api-users-id",
+          "get-api-users",
+          "get-api-users-id",
+          "get-api-users-id-edit",
+          "get-api-users-new",
+          "patch-api-users-id",
+          "post-api-users",
+          "put-api-users-id"
+        ],
+        "tool_flows": [
+          "delete-api-users-id",
+          "get-api-users",
+          "get-api-users-id",
+          "get-api-users-id-edit",
+          "get-api-users-new",
+          "patch-api-users-id",
+          "post-api-users",
+          "put-api-users-id"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 4 tools; 3 change data and need approval.",
+        "domain": "orders",
+        "flows": [
+          "get-api-orders",
+          "post-api-admin-orders",
+          "post-api-orders-quick",
+          "put-api-orders-id"
+        ],
+        "tool_flows": [
+          "get-api-orders",
+          "post-api-admin-orders",
+          "post-api-orders-quick",
+          "put-api-orders-id"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "login-agent",
+        "name": "Login agent",
+        "role": "specialist",
+        "description": "Handles login requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "login",
+        "flows": [
+          "post-login"
+        ],
+        "tool_flows": [
+          "post-login"
+        ],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 1 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "oban-shop-workers-reconcileworker-perform"
+        ],
+        "tool_flows": [],
+        "risk": "low_risk_write"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-api-users-id",
+        "agent": "users-agent",
+        "level": "human",
+        "reason": "write route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "patch-api-users-id",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "write route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "post-api-users",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "write route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "put-api-users-id",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "write route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "post-api-admin-orders",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "moves money through a payment provider (Stripe.PaymentIntent.create)"
+      },
+      {
+        "flow_id": "post-api-orders-quick",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes database"
+      },
+      {
+        "flow_id": "put-api-orders-id",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes database"
+      },
+      {
+        "flow_id": "post-login",
+        "agent": "login-agent",
+        "level": "policy",
+        "reason": "write route handler is unresolved; effects and risk are unverified"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "oban-shop-workers-reconcileworker-perform"
+      ],
+      "evidence": [
+        "Oban Shop.Workers.ReconcileWorker.perform: form"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-api-orders"
+      ],
+      "evidence": [
+        "GET /api/orders: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 5 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-api-orders",
+          "get-api-users",
+          "get-api-users-id",
+          "get-api-users-id-edit",
+          "get-api-users-new"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 6 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "M",
+        "effort_days": 8,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "put-api-orders-id",
+          "post-api-orders-quick",
+          "post-api-users",
+          "patch-api-users-id",
+          "put-api-users-id",
+          "post-login"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 1 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 3 specialist agent(s); add 2 high-risk tool(s) (moves money through a payment provider; write route handler is unresolved; effects and risk are unverified) behind human approval on every call, and 2 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 17,
+        "risk": "high_risk",
+        "tool_flows": [
+          "post-api-admin-orders",
+          "delete-api-users-id"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

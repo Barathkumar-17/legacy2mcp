@@ -15,6 +15,7 @@ from pathlib import Path
 
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
+from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
 from legacy2mcp.analysis.analyzers.python import join_route
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
@@ -22,7 +23,7 @@ from legacy2mcp.analysis.orchestration import build_orchestration, find_multimod
 from legacy2mcp.analysis.roadmap import build_roadmap
 from legacy2mcp.analysis.tools import propose_tools
 from legacy2mcp.analysis.model import RISK_LEVELS, Analysis, EntryPoint, LanguageStats, Module, Param, ScanInfo, Summary
-from legacy2mcp.analysis.walk import walk
+from legacy2mcp.analysis.walk import read_source_text, walk
 
 _HTTP_VERBS = ("get", "post", "put", "patch", "delete")
 
@@ -44,7 +45,7 @@ def run_analysis(
     unparsed: dict[str, int] = {}
     for source in walked.files:
         try:
-            text = source.path.read_text(encoding="utf-8", errors="replace")
+            text = read_source_text(source.path, source.language)
         except OSError:  # permissions, or deleted since the walk: count it, don't abort
             walked.excluded["unreadable"] = walked.excluded.get("unreadable", 0) + 1
             continue
@@ -67,6 +68,18 @@ def run_analysis(
     mounts = [m for r in results for m in r.mounts]
     entry_points = [e for r in results for e in r.entry_points]
     entry_points = _apply_mounts(entry_points, mounts, modules)
+    entry_points = _apply_nestjs_global_prefixes(
+        entry_points,
+        [
+            config
+            for result in results
+            for config in result.nestjs_global_prefixes
+        ],
+    )
+    entry_points = _apply_cfml_application_guard(
+        entry_points,
+        [guard for result in results for guard in result.cfml_application_guard],
+    )
     resolver = Resolver(modules)
     entry_points = _resolve_handlers(entry_points, resolver)
     entry_points = [_locate_params(e) for e in entry_points]
@@ -185,6 +198,135 @@ def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: 
     return result
 
 
+def _apply_cfml_application_guard(entry_points: list[EntryPoint], guards: list[str]) -> list[EntryPoint]:
+    """Apply a login check in an `Application.cfc` prelude to the pages it covers.
+
+    ColdFusion picks the `Application.cfc` closest to the requested file up the
+    directory tree and runs its `onRequestStart` before it, so a check there
+    gates every page and remote component method in that application. `onRequest`
+    wraps a template only, so it gates pages. A guard is
+    `"<file>::<methods>"` for every prelude, empty when it does not check the
+    caller, and a page is covered by the prelude in the nearest ancestor
+    directory -- the one ColdFusion would actually run."""
+    if not guards:
+        return entry_points
+    by_dir: dict[str, list[str]] = {}
+    for guard in guards:
+        file, _, methods = guard.rpartition("::")
+        directory = file.rpartition("/")[0]
+        by_dir[directory] = [m for m in methods.split(",") if m]
+    for entry in entry_points:
+        if entry.framework not in ("cfml", "coldbox", "fw1"):
+            continue
+        covering = [d for d in by_dir if d == "" or entry.file.startswith(d + "/")]
+        if not covering:
+            continue
+        covered = max(covering, key=len)  # the closest Application.cfc wins
+        page = entry.file.lower().endswith(".cfm")
+        for method in by_dir[covered]:
+            if method == "onRequest" and not page:
+                continue  # onRequest wraps a template; onRequestStart runs for every request
+            marker = f"{covered + '/' if covered else ''}Application.cfc::{method}"
+            if marker not in entry.middleware:
+                entry.middleware = sorted([*entry.middleware, marker])
+    return entry_points
+
+
+def _apply_nestjs_global_prefixes(
+    entry_points: list[EntryPoint],
+    configs: list[NestJSGlobalPrefix],
+) -> list[EntryPoint]:
+    """Apply a NestJS global prefix while respecting excluded routes.
+
+    Conflicting or partially dynamic configurations are ignored rather
+    than guessing which application configuration should take precedence.
+    """
+
+    if not configs:
+        return entry_points
+
+    # If any configuration is ambiguous, do not modify routes.
+    if any(not config.valid or config.prefix is None for config in configs):
+        return entry_points
+
+    def normalize_path(path: str) -> str:
+        normalized = "/" + path.strip("/")
+        return normalized or "/"
+
+    # Build normalized configurations so equivalent configurations
+    # discovered in different files are treated as one configuration.
+    normalized_configs = {
+        (
+            normalize_path(config.prefix),
+            tuple(
+                sorted(
+                    (
+                        # NestJS writes route params as `:id`; entry points carry `{id}`.
+                        normalize_path(re.sub(r":(\w+)", r"{\1}", path)),
+                        method.upper() if method else None,
+                    )
+                    for path, method in config.excluded_routes
+                )
+            ),
+        )
+        for config in configs
+    }
+
+    # Multiple different configurations cannot safely be assigned
+    # to individual routes with the current cross-file analysis.
+    if len(normalized_configs) != 1:
+        return entry_points
+
+    prefix, exclusions = next(iter(normalized_configs))
+
+    result: list[EntryPoint] = []
+
+    for ep in entry_points:
+        if (
+            ep.framework != "nestjs"
+            or ep.kind != "http_route"
+            or ep.path is None
+        ):
+            result.append(ep)
+            continue
+
+        original_path = normalize_path(ep.path)
+        route_method = ep.method.upper()
+
+        # Check exclusions against the original route, before prefixing.
+        is_excluded = any(
+            original_path == excluded_path
+            and (
+                excluded_method is None
+                or excluded_method == "ALL"
+                or route_method == excluded_method
+            )
+            for excluded_path, excluded_method in exclusions
+        )
+
+        if is_excluded:
+            result.append(ep)
+            continue
+
+        # NestJS applies the global prefix unconditionally.
+        # Do not skip routes that already contain the prefix.
+        path = (
+            prefix
+            if original_path == "/"
+            else join_route(prefix, original_path)
+        )
+
+        result.append(
+            replace(
+                ep,
+                path=path,
+                name=f"{ep.method} {path}",
+            )
+        )
+
+    return result
+
+
 def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> list[EntryPoint]:
     """Turn handler names into `<file>::<qualname>`, expand class-based views
     into one entry point per HTTP method, and narrow method "ANY" using what
@@ -220,7 +362,11 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
 
 
 _ROUTE_DECORATORS = {"route", "get", "post", "put", "patch", "delete", "head", "options", "api_view"}
-_JS_FRAMEWORKS = {"express", "nextjs"}
+_JS_FRAMEWORKS = {"express", "nextjs", "fastify"}
+_RUBY_FRAMEWORKS = {"rails", "sinatra"}
+# Perl's `param` merges query and body values the same way, so its frameworks
+# take the same rule.
+_PERL_FRAMEWORKS = {"cgi", "mojolicious", "dancer", "catalyst"}
 _JS_PLUMBING = {"req", "res", "request", "response", "next", "ctx", "context"}
 
 _PRIMITIVES = {None, "str", "int", "float", "bool", "Optional[str]", "Optional[int]", "int | None", "str | None",
@@ -234,18 +380,42 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
     (a class-based view's `**kwargs`, say)."""
     if ep.kind != "http_route" or ep.path is None:
         return ep
+    if ep.framework == "ktor":
+        # Ktor's analyzer already classified each input authoritatively:
+        # optional `{id?}` / `{rest...}` path params, query-vs-path by the
+        # route's own names, and body/form reads even on GET/HEAD/DELETE
+        # (`call.receive<Payload>()`). This pass's `{x}` regex would both
+        # re-write those and invent phantom params from braces inside
+        # dynamic path markers like /<m["{x}"]>, so Ktor is left as emitted.
+        return ep
     path_names = _PATH_PARAM_RE.findall(ep.path)
+    if ep.framework == "phoenix":
+        path_names.extend(re.findall(r"(?<!:):([A-Za-z_]\w*)", ep.path))
     params = []
     for p in ep.params:
+        if ep.framework == "phoenix" and p.name == "conn":
+            continue  # Phoenix connection plumbing is not a caller input.
+        if ep.framework == "phoenix" and p.name.startswith("_"):
+            continue  # Elixir underscore-prefixed parameters are intentionally unused.
         if ep.framework in _JS_FRAMEWORKS and p.location is None:
             continue  # handler signature (req, res, { params }) is plumbing; inputs come from req.*
         if ep.method in {"GET", "HEAD", "DELETE"} and p.location in {"form", "body"}:
             continue  # read by another method's branch of the same view
         if p.name in path_names:
             p = replace(p, location="path", required=True)
+        elif ep.framework in {"phoenix", "cfml", "coldbox", "fw1"}:
+            # `params` (and ColdBox's `event.getValue()`, FW/1's `rc`) combine
+            # path/query/body values without proving a location.
+            params.append(p)
+            continue
         elif p.location is None:
-            primitive = p.type in _PRIMITIVES
-            p = replace(p, location="query" if primitive or ep.method in {"GET", "DELETE", "HEAD"} else "body")
+            if ep.framework in _RUBY_FRAMEWORKS or ep.framework in _PERL_FRAMEWORKS:
+                # Ruby's `params` merges path, query and body values, so a bare
+                # `params[:x]` has no location of its own: the verb decides.
+                p = replace(p, location="query" if ep.method in {"GET", "HEAD", "DELETE", "OPTIONS"} else "body")
+            else:
+                primitive = p.type in _PRIMITIVES
+                p = replace(p, location="query" if primitive or ep.method in {"GET", "DELETE", "HEAD"} else "body")
         params.append(p)
     known = {p.name for p in params}
     params = [Param(name=n, required=True, location="path") for n in path_names if n not in known] + params

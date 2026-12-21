@@ -86,9 +86,19 @@ class _Tracer:
             middleware=list(entry.middleware),
         )
         if handler is None:
-            flow.reasons.append(RiskReason("info", "handler could not be resolved to a function in this repo",
-                                           f"{entry.file}:{entry.line}"))
+            where = f"{entry.file}:{entry.line}"
+            flow.reasons.append(RiskReason("info", "handler could not be resolved to a function in this repo", where))
+            if entry.kind == "http_route" and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                # An unresolved write endpoint cannot be certified read-only.
+                flow.risk = rules.HIGH if entry.method == "DELETE" else rules.LOW
+                flow.reasons.append(RiskReason(
+                    flow.risk, "write route handler is unresolved; effects and risk are unverified", where
+                ))
             flow.authenticated = rules.is_authenticated(entry, False)
+            if flow.authenticated is False and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                flow.reasons.append(RiskReason(
+                    "info", "writes data but no authentication middleware or check was detected -- verify access control", where
+                ))
             return flow
 
         expanded: set[str] = set()
@@ -129,6 +139,10 @@ class _Tracer:
                         if (step_level, why) not in seen_reasons:
                             seen_reasons.add((step_level, why))
                             reasons.append(RiskReason(step_level, why, f"{file}:{eff.line}"))
+                    for note_level, note in rules.effect_notes(eff, self.labels.get(res.id, "")):
+                        if (note_level, note) not in seen_reasons:
+                            seen_reasons.add((note_level, note))
+                            reasons.append(RiskReason(note_level, note, f"{file}:{eff.line}"))
                     verb = _EFFECT_VERB.get((eff.kind, eff.op), f"{eff.kind} {eff.op}")
                     label = f"{verb} {self.labels.get(res.id, res.label)}" + (" (background)" if background else "")
                     if not add(FlowStep(0, depth, "effect", key, eff.line, label, eff.kind, eff.op, res.id, step_level)):

@@ -1561,3 +1561,26 @@ def test_annotated_typer_app_and_local_list_keep_their_path():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli schema show", "cli users add"]
+
+
+def test_route_keyword_path_literal_only():
+    result = _analyze("app.py", """
+        from flask import Flask
+
+        app = Flask(__name__)
+        PATH = "/dyn"
+
+        @app.route(rule="/orders", methods=["POST"])
+        def orders():
+            return "ok"
+
+        @app.get(path="/items")
+        def items():
+            return "ok"
+
+        @app.route(rule=PATH)
+        def dyn():
+            return "ok"
+    """)
+    names = sorted(e.name for e in result.entry_points)
+    assert names == ["GET /items", "POST /orders"]

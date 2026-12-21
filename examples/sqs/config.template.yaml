@@ -1,0 +1,86 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing Amazon SQS queues to an AI agent as
+# an MCP server.
+#
+# The LLM never names a queue: each queue listed below gets fixed tools,
+#   <id>_depth_<queue>    read-only: approximate visible/in-flight/delayed counts
+#   <id>_peek_<queue>     read-only: returns up to max_messages (<= 10) messages
+#                         with VisibilityTimeout=0; never deletes them
+#   <id>_publish_<queue>  a write: sends one JSON message, and only exists
+#                         when allow_write_operations is true
+# ("order-events" becomes "order_events" in a tool name).
+#
+#     pip install "legacy2mcp[queue-sqs]"
+#     export AWS_REGION=us-east-1
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: orders_sqs
+    type: queue
+    enabled: true
+    config:
+      broker: sqs
+
+      # Optional: otherwise AWS_REGION / the standard AWS chain decides.
+      region: us-east-1
+
+      # Optional explicit credentials, read from these environment variables
+      # on every call -- never put values in this file. Omit both to use the
+      # standard AWS chain (profile, instance/task role, environment).
+      # access_key_id_env: ORDERS_AWS_ACCESS_KEY_ID
+      # secret_access_key_env: ORDERS_AWS_SECRET_ACCESS_KEY
+      # session_token_env: ORDERS_AWS_SESSION_TOKEN
+
+      # Publishing is a write. Keep this false until you've reviewed which
+      # queues an agent should be able to send to.
+      allow_write_operations: false
+
+      # Connect/read timeout for each call.
+      timeout_seconds: 5
+
+      # Largest message a publish may send; a longer peeked body is cut
+      # short and flagged body_truncated.
+      max_body_bytes: 65536
+
+      queues:
+        - name: order-events
+          # Explicit allowlist entry; https:// (or http:// only for localhost),
+          # no credentials in the URL.
+          url: https://sqs.us-east-1.amazonaws.com/123456789012/order-events
+          description: Published when an order's status changes.
+          direction: both          # read -> depth + peek, write -> publish, both -> all
+          max_messages: 10         # SQS ReceiveMessage returns at most 10
+          # SQS counts each receive toward a redrive policy's maxReceiveCount,
+          # so peeking a queue with a redrive policy can move messages to its
+          # dead-letter queue. Such queues refuse peeks unless this is true.
+          allow_redrive_peek: false
+          fields:                  # the publish tool's arguments
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+
+        # A read-only queue still gets depth and peek tools, no publish tool.
+        - name: payment-events
+          url: https://sqs.us-east-1.amazonaws.com/123456789012/payment-events
+          direction: read
+          peek: true
+          allow_redrive_peek: false
+
+        # A write-only queue gets only the publish tool (when writes are on):
+        # no depth or peek tool.
+        - name: payment-commands
+          url: https://sqs.us-east-1.amazonaws.com/123456789012/payment-commands
+          direction: write
+          fields:
+            - { name: paymentId, type: string, required: true }
+            - { name: amount, type: number, required: true }
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

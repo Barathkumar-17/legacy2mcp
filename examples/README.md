@@ -96,6 +96,69 @@ legacy2mcp inspect --config examples/queue/config.template.yaml
 The adapter never creates a queue, so declare `order-events` on the broker
 first (for example from the RabbitMQ management UI) before calling a tool.
 
+## Queues and topics (JMS)
+
+| File | What it shows |
+|------|---------------|
+| [`jms/config.template.yaml`](jms/config.template.yaml) | **Production-shaped template**: allowlisted JMS queues and topics over STOMP, read-only browse tools, send tools kept off until `allow_write_operations: true`, and audit logging |
+
+```bash
+pip install "legacy2mcp[jms]"
+export ORDERS_JMS_URL=stomp://user:***@localhost:61613
+legacy2mcp inspect --config examples/jms/config.template.yaml
+```
+
+The adapter does not create destinations; declare `order-events` and the
+others on the broker first. Topics are send-only.
+## Queues (IBM MQ)
+
+| File | What it shows |
+|------|---------------|
+| [`ibmmq/config.template.yaml`](ibmmq/config.template.yaml) | **Production-shaped template**: IBM MQ queues browsed without removing anything, put tools kept off until `allow_write_operations: true`, credentials from environment variables, and TLS through the channel's SSLCIPH |
+
+```bash
+pip install "legacy2mcp[ibmmq]"   # plus IBM's MQ client libraries
+export MQ_USER=app MQ_PASSWORD=passw0rd
+legacy2mcp inspect --config examples/ibmmq/config.template.yaml
+```
+
+The adapter never creates a queue or a queue manager, so define `ORDERS.IN`
+on `QM1` first. For a local queue manager to try it against, IBM's developer
+container publishes `QM1` with the `DEV.APP.SVRCONN` channel and an `app` user.
+
+## Topics (Kafka)
+
+| File | What it shows |
+|------|---------------|
+| [`kafka/config.template.yaml`](kafka/config.template.yaml) | **Production-shaped template**: Kafka topics peeked without committing anything, publish tools kept off until `allow_write_operations: true`, and bootstrap servers and SASL credentials from environment variables |
+
+```bash
+pip install "legacy2mcp[kafka]"
+export ORDERS_KAFKA_BOOTSTRAP=localhost:9092 KAFKA_USER=svc-orders KAFKA_PASSWORD=...
+legacy2mcp inspect --config examples/kafka/config.template.yaml
+```
+
+The adapter never creates a topic, so create `orders.events` on the cluster
+first. A peek moves no consumer group, so it is safe on a topic that live
+consumers read.
+
+## Queues (Amazon SQS)
+
+| File | What it shows |
+|------|---------------|
+| [`sqs/config.template.yaml`](sqs/config.template.yaml) | **Production-shaped template**: allowlisted SQS queue URLs with read-only `depth_`/`peek_` tools, publish tools kept off until `allow_write_operations: true`, a redrive-policy guard, and credentials from the AWS chain or named environment variables |
+
+```bash
+pip install "legacy2mcp[queue-sqs]"
+export AWS_REGION=us-east-1
+legacy2mcp inspect --config examples/sqs/config.template.yaml
+```
+
+The adapter never lists or creates queues: every queue needs its own `url` in
+the config. A peek uses `VisibilityTimeout=0` and never deletes, but SQS still
+counts the receive toward a redrive policy's `maxReceiveCount`, so a queue
+with a redrive policy refuses peeks unless `allow_redrive_peek: true` is set.
+
 ## Key-value stores (Redis)
 
 | File | What it shows |

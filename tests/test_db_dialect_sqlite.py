@@ -241,7 +241,7 @@ async def test_a_write_in_a_query_not_marked_write_is_refused_by_sqlite(monkeypa
 
 
 def test_procedures_are_rejected_for_sqlite():
-    with pytest.raises(ValueError, match="only supported for dialect 'postgres'"):
+    with pytest.raises(ValueError, match="only supported for dialects 'postgres', 'mssql' and 'oracle'"):
         DbAdapterSettings.model_validate(
             {"dialect": "sqlite", "dsn_env": "LEGACY_DB_DSN", "procedures": [{"name": "close_order"}]}
         )

@@ -2,7 +2,9 @@
 #
 #   brew install vhs
 #   vhs demo/demo.tape        # run from the repo root -- needs network access
-#                             # to the public Swagger Petstore demo API
+#                             # to the public Swagger Petstore demo API, and
+#                             # the analyze extra (tree-sitter) for part 4:
+#                             # pip install -e ".[dev]" covers both
 #
 # Produces demo/legacy2mcp.gif and demo/legacy2mcp.mp4.
 # Keep every Type line ASCII-only: VHS mistypes non-ASCII characters.
@@ -25,7 +27,7 @@ Type "export PS1='$ '"
 Enter
 Type "[ -d .venv ] && export PATH=$PWD/.venv/bin:$PATH"
 Enter
-Type "rm -f config.yaml && clear"
+Type "rm -rf config.yaml /tmp/ktor-report && clear"
 Enter
 Sleep 1s
 Show
@@ -63,7 +65,32 @@ Enter
 Sleep 2500ms
 
 Hide
-Type "rm -f config.yaml"
+Type "clear"
+Enter
+Show
+
+Type "# 4. No API at all? Map the codebase first -- here a Kotlin Ktor backend"
+Enter
+Sleep 400ms
+Type "legacy2mcp analyze tests/fixtures/analyze/ktor_shop --no-ai --out /tmp/ktor-report"
+Enter
+Sleep 4s
+
+Type "# Every route traced to its side effects, with a risk per flow"
+Enter
+Sleep 400ms
+Type "jq -r '.flows[] | [.risk, .entry_name] | @tsv' /tmp/ktor-report/analysis.json"
+Enter
+Sleep 4s
+
+Type "# Also: SOAP/WSDL, 12 SQL dialects (now Teradata, Sybase ASE, Access),"
+Enter
+Type "# Elasticsearch/OpenSearch, Redis, Cassandra, SAP RFC, GraphQL, queues."
+Enter
+Sleep 3s
+
+Hide
+Type "rm -rf config.yaml /tmp/ktor-report"
 Enter
 Show
 Sleep 500ms

@@ -234,6 +234,39 @@ def _resolve_type_fqn(
     return base
 
 
+_MAX_WEB_XML_BYTES = 1_000_000
+
+
+def _parse_untrusted_xml(path: Path) -> ET.Element | None:
+    """Parse a web.xml from the scanned repository, which is untrusted input.
+
+    A document that declares entities is refused outright: that blocks entity
+    expansion (billion laughs) and external entities (XXE) whichever parser
+    runs, and a real web.xml never declares one (a DOCTYPE naming the servlet
+    DTD is fine). defusedxml, from the analyze extra, is used when installed;
+    without it the standard library parser is used, which never fetches
+    external resources, so an older install keeps its servlet mappings.
+    """
+    try:
+        if path.stat().st_size > _MAX_WEB_XML_BYTES:
+            return None
+        data = path.read_bytes()
+    except OSError:
+        return None
+    # NUL bytes mean UTF-16/32, where the byte check below can't see the
+    # declaration; no real web.xml is written that way.
+    if b"\x00" in data or b"<!ENTITY" in data:
+        return None
+    try:
+        from defusedxml import ElementTree as SafeET
+    except ImportError:
+        SafeET = None
+    try:
+        return SafeET.fromstring(data) if SafeET is not None else ET.fromstring(data)  # nosec B314 - entity declarations refused above
+    except (ET.ParseError, ValueError):
+        return None
+
+
 def _servlet_paths_from_web_xml(
     source_path: Path, class_name: str, package_name: str, scan_root: Path | None = None
 ) -> list[str]:
@@ -258,11 +291,12 @@ def _servlet_paths_from_web_xml(
         if (parent / "pom.xml").is_file() or (parent / "build.gradle").is_file() or (parent / ".git").exists():
             break
 
+    if not candidates:
+        return []
+
     for web_xml in candidates:
-        try:
-            tree = ET.parse(web_xml)
-            root = tree.getroot()
-        except (ET.ParseError, OSError):
+        root = _parse_untrusted_xml(web_xml)
+        if root is None:
             continue
 
         def tag(el: ET.Element) -> str:

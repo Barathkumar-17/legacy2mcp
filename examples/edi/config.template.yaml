@@ -1,0 +1,32 @@
+# Read-only EDI (X12 / UN/EDIFACT) template. Review docs/configuration.md first.
+
+server:
+  name: edi-inbound-tools
+
+adapters:
+  - id: edi
+    type: edi
+    config:
+      max_file_bytes: 1048576
+      max_list_results: 100
+      max_scan_files: 500
+      folders:
+        - name: inbound_orders
+          path: ./edi-inbound
+          format: auto
+          # Optional explicit encoding (defaults to UTF-8 with latin-1 fallback).
+          # encoding: latin-1
+          # Optional transaction-set / message allowlist. Empty accepts all valid sets.
+          transaction_sets:
+            - "850"
+            - "810"
+            - "856"
+            - ORDERS
+            - INVOIC
+          file_extensions: [".edi", ".x12", ".edifact", ".txt"]
+          description: Read-only inbound partner orders, invoices, and advance ship notices.
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

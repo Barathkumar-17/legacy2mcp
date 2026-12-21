@@ -111,6 +111,22 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
         app.close()
 
 
+def _cmd_doctor(args: argparse.Namespace) -> None:
+    from legacy2mcp import doctor
+
+    checks = doctor.run_checks(config=args.config)
+    print(doctor.render(checks))
+    sys.exit(doctor.exit_code(checks))
+
+
+def _cmd_start(args: argparse.Namespace) -> None:
+    from legacy2mcp import start
+
+    code = start.run_start(main)
+    if code:
+        sys.exit(code)
+
+
 def _cmd_install_skill(args: argparse.Namespace) -> None:
     install_skill(args.project_root)
 
@@ -331,7 +347,7 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             source_label = args.html_file
         elif args.stored_procs:
             if not args.db_dialect:
-                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere}.", file=sys.stderr)
+                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase}.", file=sys.stderr)
                 sys.exit(1)
             dsn = os.environ.get(args.db_dsn_env or "")
             if dsn is None:
@@ -874,7 +890,7 @@ def _maybe_launch_chat(config: dict, out_path) -> None:
         app.close()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="legacy2mcp")
     # Read the version from the installed distribution metadata rather than
     # a hand-maintained string, so it can't drift from pyproject.toml.
@@ -898,6 +914,19 @@ def main() -> None:
     inspect_parser.add_argument("--config", required=True, help="Path to config.yaml")
     inspect_parser.add_argument("--tool", help="Show only the tool with this exact name.")
     inspect_parser.set_defaults(func=_cmd_inspect)
+
+    start_parser = subparsers.add_parser(
+        "start",
+        help="New here? Answer a couple of questions and legacy2mcp runs the right command for you.",
+    )
+    start_parser.set_defaults(func=_cmd_start)
+
+    doctor_parser = subparsers.add_parser(
+        "doctor",
+        help="Check your install (Python, extras, drivers) and print the exact fix for anything missing.",
+    )
+    doctor_parser.add_argument("--config", help="Also check that this config.yaml loads and validates.")
+    doctor_parser.set_defaults(func=_cmd_doctor)
 
     install_skill_parser = subparsers.add_parser(
         "install-skill",
@@ -970,7 +999,7 @@ def main() -> None:
         "--max-depth", type=int, default=None, help="Max link depth to follow for --webpage-url (default: 2)."
     )
     discover_parser.add_argument(
-        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere"], help="Required with --stored-procs."
+        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere", "sybase"], help="Required with --stored-procs."
     )
     discover_parser.add_argument(
         "--db-dsn-env", help="Env var holding the DB connection string (required with --stored-procs)."
@@ -1163,6 +1192,8 @@ def main() -> None:
             "firebird",
             "sqlanywhere",
             "openedge",
+            "sybase",
+            "informix",
         ],
         help=(
             "A live database: read its tables and columns from the system catalog and write a "
@@ -1190,7 +1221,7 @@ def main() -> None:
         "--db-schema",
         help=(
             "Schema/owner to read (--db-dialect only; default: public / dbo / your own / "
-            "main / the DSN's database / CURRENT SCHEMA / PUB / the session's DATABASE; Firebird has no schemas)."
+            "main / the DSN's database / CURRENT SCHEMA / PUB / the session's DATABASE / the table owner USER for Informix; Firebird has no schemas)."
         ),
     )
     init_parser.add_argument(
@@ -1249,7 +1280,7 @@ def main() -> None:
     )
     init_parser.set_defaults(func=_cmd_init)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.func(args)
 
 

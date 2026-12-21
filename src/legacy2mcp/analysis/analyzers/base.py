@@ -25,6 +25,13 @@ class Mount:
     router: str | None = None
     via: str | None = None
 
+@dataclass
+class NestJSGlobalPrefix:
+    """A NestJS global prefix and its statically known exclusions."""
+
+    prefix: str | None
+    excluded_routes: list[tuple[str, str | None]] = field(default_factory=list)
+    valid: bool = True
 
 @dataclass
 class FileResult:
@@ -32,6 +39,11 @@ class FileResult:
     entry_points: list[EntryPoint] = field(default_factory=list)
     mounts: list[Mount] = field(default_factory=list)
     frameworks: set[str] = field(default_factory=set)
+    nestjs_global_prefixes: list[NestJSGlobalPrefix] = field(default_factory=list)
+    # CFML: an Application.cfc whose per-request prelude checks the caller
+    # gates every page in the app, which is a cross-file fact the pipeline
+    # applies once all files are read.
+    cfml_application_guard: list[str] = field(default_factory=list)
 
 
 class Analyzer(Protocol):

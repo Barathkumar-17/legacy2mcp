@@ -1,0 +1,2747 @@
+{
+  "schema_version": "1",
+  "project": "rails_shop",
+  "summary": {
+    "files": 13,
+    "lines": 163,
+    "languages": {
+      "ruby": {
+        "files": 13,
+        "lines": 163
+      }
+    },
+    "frameworks": [
+      "activejob",
+      "rails"
+    ],
+    "entry_points": 13,
+    "functions": 21,
+    "side_effects": {
+      "db": 14,
+      "email": 1,
+      "http_out": 1,
+      "payment": 1
+    },
+    "flows": 13,
+    "risk": {
+      "read_only": 6,
+      "low_risk_write": 2,
+      "high_risk": 5
+    }
+  },
+  "scan": {
+    "included_files": 13,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "app/controllers/admin/reports_controller.rb",
+      "language": "ruby",
+      "name": "Admin::ReportsController",
+      "lines": 18,
+      "imports": {},
+      "exports": {
+        "index": "Admin::ReportsController.index",
+        "require_admin": "Admin::ReportsController.require_admin"
+      },
+      "functions": [
+        {
+          "qualname": "Admin::ReportsController.index",
+          "line": 8,
+          "end_line": 10,
+          "params": [],
+          "decorators": [
+            "authenticate_user!",
+            "require_admin"
+          ],
+          "calls": [
+            "Report.order",
+            "Report.order.limit"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Report.order.limit",
+              "line": 9,
+              "detail": "Report",
+              "verb": "limit"
+            }
+          ],
+          "docstring": "GET /admin/reports",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Report.order": 9,
+            "Report.order.limit": 9
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Admin::ReportsController.require_admin",
+          "line": 14,
+          "end_line": 16,
+          "params": [],
+          "decorators": [
+            "authenticate_user!",
+            "require_admin"
+          ],
+          "calls": [
+            "Admin::ReportsController.redirect_to",
+            "current_user.admin?"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Admin::ReportsController.redirect_to": 15,
+            "current_user.admin?": 15
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Admin::ReportsController",
+          "line": 3,
+          "bases": [
+            "ApplicationController"
+          ],
+          "methods": [
+            "index",
+            "require_admin"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/controllers/application_controller.rb",
+      "language": "ruby",
+      "name": "ApplicationController",
+      "lines": 2,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "ApplicationController",
+          "line": 1,
+          "bases": [
+            "ActionController::Base"
+          ],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/controllers/health_controller.rb",
+      "language": "ruby",
+      "name": "HealthController",
+      "lines": 9,
+      "imports": {},
+      "exports": {
+        "check": "HealthController.check"
+      },
+      "functions": [
+        {
+          "qualname": "HealthController.check",
+          "line": 6,
+          "end_line": 8,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "HealthController.render",
+            "Order.count"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order.count",
+              "line": 7,
+              "detail": "Order",
+              "verb": "count"
+            }
+          ],
+          "docstring": "GET /health",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HealthController.render": 7,
+            "Order.count": 7
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "HealthController",
+          "line": 2,
+          "bases": [
+            "ApplicationController"
+          ],
+          "methods": [
+            "check"
+          ],
+          "docstring": "Liveness probe for the load balancer."
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/controllers/orders_controller.rb",
+      "language": "ruby",
+      "name": "OrdersController",
+      "lines": 38,
+      "imports": {},
+      "exports": {
+        "create": "OrdersController.create",
+        "index": "OrdersController.index",
+        "order_params": "OrdersController.order_params",
+        "refund": "OrdersController.refund",
+        "set_order": "OrdersController.set_order",
+        "show": "OrdersController.show"
+      },
+      "functions": [
+        {
+          "qualname": "OrdersController.index",
+          "line": 7,
+          "end_line": 9,
+          "params": [
+            {
+              "name": "status",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "Order.where",
+            "Order.where.order"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order.where.order",
+              "line": 8,
+              "detail": "Order",
+              "verb": "order"
+            }
+          ],
+          "docstring": "GET /orders",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Order.where": 8,
+            "Order.where.order": 8
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.show",
+          "line": 12,
+          "end_line": 14,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "Order.find"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order.find",
+              "line": 13,
+              "detail": "Order",
+              "verb": "find"
+            }
+          ],
+          "docstring": "GET /orders/:id",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Order.find": 13
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.create",
+          "line": 17,
+          "end_line": 21,
+          "params": [
+            {
+              "name": "coupon_code",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "Order.create!",
+            "OrderMailer.confirmation",
+            "OrderMailer.confirmation.deliver_later",
+            "OrdersController.redirect_to",
+            "order_params.merge"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Order.create!",
+              "line": 18,
+              "detail": "Order",
+              "verb": "create"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "OrderMailer.confirmation.deliver_later",
+              "line": 19,
+              "detail": "",
+              "verb": "deliver_later"
+            }
+          ],
+          "docstring": "POST /orders",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Order.create!": 18,
+            "OrderMailer.confirmation": 19,
+            "OrderMailer.confirmation.deliver_later": 19,
+            "OrdersController.redirect_to": 20,
+            "order_params.merge": 18
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.refund",
+          "line": 24,
+          "end_line": 27,
+          "params": [
+            {
+              "name": "amount_cents",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "authenticate_user!",
+            "set_order"
+          ],
+          "calls": [
+            "OrdersController.redirect_to",
+            "RefundService.new",
+            "RefundService.refund"
+          ],
+          "side_effects": [],
+          "docstring": "POST /orders/:id/refund",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrdersController.redirect_to": 26,
+            "RefundService.new": 25,
+            "RefundService.refund": 25
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.set_order",
+          "line": 31,
+          "end_line": 33,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "Order.find"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order.find",
+              "line": 32,
+              "detail": "Order",
+              "verb": "find"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Order.find": 32
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.order_params",
+          "line": 35,
+          "end_line": 37,
+          "params": [
+            {
+              "name": "amount_cents",
+              "type": null,
+              "required": false,
+              "location": "body"
+            },
+            {
+              "name": "customer_email",
+              "type": null,
+              "required": false,
+              "location": "body"
+            },
+            {
+              "name": "order",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "params.require",
+            "params.require.permit"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "params.require": 36,
+            "params.require.permit": 36
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrdersController",
+          "line": 2,
+          "bases": [
+            "ApplicationController"
+          ],
+          "methods": [
+            "index",
+            "show",
+            "create",
+            "refund",
+            "set_order",
+            "order_params"
+          ],
+          "docstring": "The customer-facing half of the shop."
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/controllers/profiles_controller.rb",
+      "language": "ruby",
+      "name": "ProfilesController",
+      "lines": 21,
+      "imports": {},
+      "exports": {
+        "profile_params": "ProfilesController.profile_params",
+        "show": "ProfilesController.show",
+        "update": "ProfilesController.update"
+      },
+      "functions": [
+        {
+          "qualname": "ProfilesController.show",
+          "line": 6,
+          "end_line": 8,
+          "params": [],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "Profile.find_by",
+            "current_user.id"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Profile.find_by",
+              "line": 7,
+              "detail": "Profile",
+              "verb": "find_by"
+            }
+          ],
+          "docstring": "GET /profile",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Profile.find_by": 7,
+            "current_user.id": 7
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ProfilesController.update",
+          "line": 11,
+          "end_line": 14,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "@profile.update!",
+            "Profile.find_by",
+            "current_user.id"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Profile.find_by",
+              "line": 12,
+              "detail": "Profile",
+              "verb": "find_by"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "@profile.update!",
+              "line": 13,
+              "detail": "",
+              "verb": "update"
+            }
+          ],
+          "docstring": "PATCH/PUT /profile",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "@profile.update!": 13,
+            "Profile.find_by": 12,
+            "current_user.id": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ProfilesController.profile_params",
+          "line": 18,
+          "end_line": 20,
+          "params": [
+            {
+              "name": "display_name",
+              "type": null,
+              "required": false,
+              "location": "body"
+            },
+            {
+              "name": "profile",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "time_zone",
+              "type": null,
+              "required": false,
+              "location": "body"
+            }
+          ],
+          "decorators": [
+            "authenticate_user!"
+          ],
+          "calls": [
+            "params.require",
+            "params.require.permit"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "params.require": 19,
+            "params.require.permit": 19
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "ProfilesController",
+          "line": 1,
+          "bases": [
+            "ApplicationController"
+          ],
+          "methods": [
+            "show",
+            "update",
+            "profile_params"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/jobs/nightly_sync_job.rb",
+      "language": "ruby",
+      "name": "NightlySyncJob",
+      "lines": 10,
+      "imports": {},
+      "exports": {
+        "perform": "NightlySyncJob.perform"
+      },
+      "functions": [
+        {
+          "qualname": "NightlySyncJob.perform",
+          "line": 5,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "InventorySync.call",
+            "InventorySync.new",
+            "Order.where",
+            "Order.where.find_each"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order.where.find_each",
+              "line": 6,
+              "detail": "Order",
+              "verb": "find_each"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "InventorySync.call": 7,
+            "InventorySync.new": 7,
+            "Order.where": 6,
+            "Order.where.find_each": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "NightlySyncJob",
+          "line": 2,
+          "bases": [
+            "ApplicationJob"
+          ],
+          "methods": [
+            "perform"
+          ],
+          "docstring": "Pushes unsynced orders to the warehouse every night."
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/models/audit_log.rb",
+      "language": "ruby",
+      "name": "AuditLog",
+      "lines": 3,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "AuditLog",
+          "line": 1,
+          "bases": [
+            "ApplicationRecord"
+          ],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/models/order.rb",
+      "language": "ruby",
+      "name": "Order",
+      "lines": 11,
+      "imports": {},
+      "exports": {
+        "prune_abandoned": "Order.prune_abandoned",
+        "total_cents": "Order.total_cents"
+      },
+      "functions": [
+        {
+          "qualname": "Order.total_cents",
+          "line": 4,
+          "end_line": 6,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "line_items.sum"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "line_items.sum": 5
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Order.prune_abandoned",
+          "line": 8,
+          "end_line": 10,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "30.days",
+            "30.days.ago",
+            "Order.where",
+            "where.delete_all"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "where.delete_all",
+              "line": 9,
+              "detail": "",
+              "verb": "delete_all"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "30.days": 9,
+            "30.days.ago": 9,
+            "Order.where": 9,
+            "where.delete_all": 9
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Order",
+          "line": 1,
+          "bases": [
+            "ApplicationRecord"
+          ],
+          "methods": [
+            "total_cents",
+            "prune_abandoned"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/services/inventory_sync.rb",
+      "language": "ruby",
+      "name": "InventorySync",
+      "lines": 14,
+      "imports": {},
+      "exports": {
+        "call": "InventorySync.call",
+        "initialize": "InventorySync.initialize",
+        "payload": "InventorySync.payload"
+      },
+      "functions": [
+        {
+          "qualname": "InventorySync.initialize",
+          "line": 3,
+          "end_line": 5,
+          "params": [
+            {
+              "name": "order",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "InventorySync.call",
+          "line": 7,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Net::HTTP.post",
+            "URI"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "Net::HTTP.post",
+              "line": 8,
+              "detail": "https://inventory.example.com/items",
+              "verb": "post"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Net::HTTP.post": 8,
+            "URI": 8
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "InventorySync.payload",
+          "line": 11,
+          "end_line": 13,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "@order.id",
+            "InventorySync.to_json"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "@order.id": 12,
+            "InventorySync.to_json": 12
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "InventorySync",
+          "line": 2,
+          "bases": [],
+          "methods": [
+            "initialize",
+            "call",
+            "payload"
+          ],
+          "docstring": "Pushes one order to the warehouse system."
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/services/refund_service.rb",
+      "language": "ruby",
+      "name": "RefundService",
+      "lines": 12,
+      "imports": {},
+      "exports": {
+        "initialize": "RefundService.initialize",
+        "refund": "RefundService.refund"
+      },
+      "functions": [
+        {
+          "qualname": "RefundService.initialize",
+          "line": 3,
+          "end_line": 5,
+          "params": [
+            {
+              "name": "order",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "RefundService.refund",
+          "line": 7,
+          "end_line": 11,
+          "params": [
+            {
+              "name": "amount_cents",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "@order.id",
+            "@order.payment_intent",
+            "@order.update!",
+            "AuditLog.create!",
+            "Stripe::Refund.create"
+          ],
+          "side_effects": [
+            {
+              "kind": "payment",
+              "op": "write",
+              "call": "Stripe::Refund.create",
+              "line": 8,
+              "detail": "stripe",
+              "verb": "create"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "@order.update!",
+              "line": 9,
+              "detail": "",
+              "verb": "update"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "AuditLog.create!",
+              "line": 10,
+              "detail": "AuditLog",
+              "verb": "create"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "@order.id": 10,
+            "@order.payment_intent": 8,
+            "@order.update!": 9,
+            "AuditLog.create!": 10,
+            "Stripe::Refund.create": 8
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "RefundService",
+          "line": 2,
+          "bases": [],
+          "methods": [
+            "initialize",
+            "refund"
+          ],
+          "docstring": "Moves money back to the customer and records it."
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "config/routes.rb",
+      "language": "ruby",
+      "name": "config/routes",
+      "lines": 16,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "config/schedule.rb",
+      "language": "ruby",
+      "name": "config/schedule",
+      "lines": 3,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/tasks/maintenance.rake",
+      "language": "ruby",
+      "name": "lib/tasks/maintenance",
+      "lines": 6,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "task maintenance:purge_carts",
+          "line": 3,
+          "end_line": 5,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "30.days",
+            "30.days.ago",
+            "Cart.where",
+            "Cart.where.delete_all"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Cart.where.delete_all",
+              "line": 4,
+              "detail": "Cart",
+              "verb": "delete_all"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "30.days": 4,
+            "30.days.ago": 4,
+            "Cart.where": 4,
+            "Cart.where.delete_all": 4
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "rake",
+      "handler": "lib/tasks/maintenance.rake::task maintenance:purge_carts",
+      "file": "lib/tasks/maintenance.rake",
+      "line": 3,
+      "name": "rake maintenance:purge_carts",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/admin/reports_controller.rb::Admin::ReportsController.index",
+      "file": "config/routes.rb",
+      "line": 11,
+      "name": "GET /admin/reports",
+      "method": "GET",
+      "path": "/admin/reports",
+      "params": [],
+      "middleware": [
+        "authenticate_user!",
+        "require_admin"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/health_controller.rb::HealthController.check",
+      "file": "config/routes.rb",
+      "line": 14,
+      "name": "GET /health",
+      "method": "GET",
+      "path": "/health",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.index",
+      "file": "config/routes.rb",
+      "line": 15,
+      "name": "GET /legacy_orders",
+      "method": "GET",
+      "path": "/legacy_orders",
+      "params": [
+        {
+          "name": "status",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": [
+        "authenticate_user!"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.index",
+      "file": "config/routes.rb",
+      "line": 2,
+      "name": "GET /orders",
+      "method": "GET",
+      "path": "/orders",
+      "params": [
+        {
+          "name": "status",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": [
+        "authenticate_user!"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.create",
+      "file": "config/routes.rb",
+      "line": 2,
+      "name": "POST /orders",
+      "method": "POST",
+      "path": "/orders",
+      "params": [
+        {
+          "name": "coupon_code",
+          "type": null,
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "authenticate_user!"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.show",
+      "file": "config/routes.rb",
+      "line": 2,
+      "name": "GET /orders/{id}",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "authenticate_user!"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.refund",
+      "file": "config/routes.rb",
+      "line": 4,
+      "name": "POST /orders/{id}/refund",
+      "method": "POST",
+      "path": "/orders/{id}/refund",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "amount_cents",
+          "type": null,
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "authenticate_user!",
+        "set_order"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/profiles_controller.rb::ProfilesController.show",
+      "file": "config/routes.rb",
+      "line": 8,
+      "name": "GET /profile",
+      "method": "GET",
+      "path": "/profile",
+      "params": [],
+      "middleware": [
+        "authenticate_user!"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/profiles_controller.rb::ProfilesController.update",
+      "file": "config/routes.rb",
+      "line": 8,
+      "name": "PATCH /profile",
+      "method": "PATCH",
+      "path": "/profile",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "rails",
+      "handler": "app/controllers/profiles_controller.rb::ProfilesController.update",
+      "file": "config/routes.rb",
+      "line": 8,
+      "name": "PUT /profile",
+      "method": "PUT",
+      "path": "/profile",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "activejob",
+      "handler": "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+      "file": "app/jobs/nightly_sync_job.rb",
+      "line": 5,
+      "name": "job NightlySyncJob",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "whenever",
+      "handler": "app/models/order.rb::Order.prune_abandoned",
+      "file": "config/schedule.rb",
+      "line": 2,
+      "name": "job Order.prune_abandoned (1.day)",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "app/controllers/orders_controller.rb::OrdersController.refund",
+        "target": "app/services/refund_service.rb::RefundService.refund",
+        "kind": "call",
+        "line": 25
+      },
+      {
+        "source": "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+        "target": "app/services/inventory_sync.rb::InventorySync.call",
+        "kind": "call",
+        "line": 7
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db",
+        "kind": "db",
+        "label": "database"
+      },
+      {
+        "id": "db:AuditLog",
+        "kind": "db",
+        "label": "AuditLog"
+      },
+      {
+        "id": "db:Cart",
+        "kind": "db",
+        "label": "Cart"
+      },
+      {
+        "id": "db:Order",
+        "kind": "db",
+        "label": "Order"
+      },
+      {
+        "id": "db:Profile",
+        "kind": "db",
+        "label": "Profile"
+      },
+      {
+        "id": "db:Report",
+        "kind": "db",
+        "label": "Report"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "http:inventory.example.com",
+        "kind": "http_out",
+        "label": "inventory.example.com"
+      },
+      {
+        "id": "payment:stripe",
+        "kind": "payment",
+        "label": "stripe"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "app/controllers/admin/reports_controller.rb::Admin::ReportsController.index",
+        "resource": "db:Report",
+        "op": "read"
+      },
+      {
+        "function": "app/controllers/health_controller.rb::HealthController.check",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/controllers/orders_controller.rb::OrdersController.create",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "app/controllers/orders_controller.rb::OrdersController.create",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "app/controllers/orders_controller.rb::OrdersController.index",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/controllers/orders_controller.rb::OrdersController.set_order",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/controllers/orders_controller.rb::OrdersController.show",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/controllers/profiles_controller.rb::ProfilesController.show",
+        "resource": "db:Profile",
+        "op": "read"
+      },
+      {
+        "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+        "resource": "db:Profile",
+        "op": "read"
+      },
+      {
+        "function": "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/models/order.rb::Order.prune_abandoned",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "app/services/inventory_sync.rb::InventorySync.call",
+        "resource": "http:inventory.example.com",
+        "op": "write"
+      },
+      {
+        "function": "app/services/refund_service.rb::RefundService.refund",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "app/services/refund_service.rb::RefundService.refund",
+        "resource": "db:AuditLog",
+        "op": "write"
+      },
+      {
+        "function": "app/services/refund_service.rb::RefundService.refund",
+        "resource": "payment:stripe",
+        "op": "write"
+      },
+      {
+        "function": "lib/tasks/maintenance.rake::task maintenance:purge_carts",
+        "resource": "db:Cart",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 2,
+      "unresolved_calls": 47,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "rake-maintenance-purge-carts",
+      "name": "rake maintenance:purge_carts",
+      "entry_kind": "cli_command",
+      "entry_name": "rake maintenance:purge_carts",
+      "handler": "lib/tasks/maintenance.rake::task maintenance:purge_carts",
+      "framework": "rake",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/tasks/maintenance.rake::task maintenance:purge_carts",
+          "line": 3,
+          "label": "rake maintenance:purge_carts -> task maintenance:purge_carts",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/tasks/maintenance.rake::task maintenance:purge_carts",
+          "line": 4,
+          "label": "writes Cart",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Cart",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "lib/tasks/maintenance.rake::task maintenance:purge_carts"
+      ],
+      "resources": [
+        {
+          "resource": "db:Cart",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes Cart records",
+          "where": "lib/tasks/maintenance.rake:4"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-admin-reports",
+      "name": "GET /admin/reports",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/reports",
+      "handler": "app/controllers/admin/reports_controller.rb::Admin::ReportsController.index",
+      "framework": "rails",
+      "method": "GET",
+      "path": "/admin/reports",
+      "description": "GET /admin/reports",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/admin/reports_controller.rb::Admin::ReportsController.index",
+          "line": 8,
+          "label": "GET /admin/reports -> Admin::ReportsController.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/admin/reports_controller.rb::Admin::ReportsController.index",
+          "line": 9,
+          "label": "reads Report",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Report",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/controllers/admin/reports_controller.rb::Admin::ReportsController.index"
+      ],
+      "resources": [
+        {
+          "resource": "db:Report",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!",
+        "require_admin"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-health",
+      "name": "GET /health",
+      "entry_kind": "http_route",
+      "entry_name": "GET /health",
+      "handler": "app/controllers/health_controller.rb::HealthController.check",
+      "framework": "rails",
+      "method": "GET",
+      "path": "/health",
+      "description": "GET /health",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/health_controller.rb::HealthController.check",
+          "line": 6,
+          "label": "GET /health -> HealthController.check",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/health_controller.rb::HealthController.check",
+          "line": 7,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/controllers/health_controller.rb::HealthController.check"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-legacy-orders",
+      "name": "GET /orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /legacy_orders",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.index",
+      "framework": "rails",
+      "method": "GET",
+      "path": "/legacy_orders",
+      "description": "GET /orders",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/orders_controller.rb::OrdersController.index",
+          "line": 7,
+          "label": "GET /legacy_orders -> OrdersController.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/orders_controller.rb::OrdersController.index",
+          "line": 8,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/controllers/orders_controller.rb::OrdersController.index"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-orders",
+      "name": "GET /orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /orders",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.index",
+      "framework": "rails",
+      "method": "GET",
+      "path": "/orders",
+      "description": "GET /orders",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/orders_controller.rb::OrdersController.index",
+          "line": 7,
+          "label": "GET /orders -> OrdersController.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/orders_controller.rb::OrdersController.index",
+          "line": 8,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/controllers/orders_controller.rb::OrdersController.index"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-orders",
+      "name": "POST /orders",
+      "entry_kind": "http_route",
+      "entry_name": "POST /orders",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.create",
+      "framework": "rails",
+      "method": "POST",
+      "path": "/orders",
+      "description": "POST /orders",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/orders_controller.rb::OrdersController.create",
+          "line": 17,
+          "label": "POST /orders -> OrdersController.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/orders_controller.rb::OrdersController.create",
+          "line": 18,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/orders_controller.rb::OrdersController.create",
+          "line": 19,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/controllers/orders_controller.rb::OrdersController.create"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Order",
+          "where": "app/controllers/orders_controller.rb:18"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "app/controllers/orders_controller.rb:19"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-orders-id",
+      "name": "GET /orders/:id",
+      "entry_kind": "http_route",
+      "entry_name": "GET /orders/{id}",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.show",
+      "framework": "rails",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "description": "GET /orders/:id",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/orders_controller.rb::OrdersController.show",
+          "line": 12,
+          "label": "GET /orders/{id} -> OrdersController.show",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/orders_controller.rb::OrdersController.show",
+          "line": 13,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/controllers/orders_controller.rb::OrdersController.show"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-orders-id-refund",
+      "name": "POST /orders/:id/refund",
+      "entry_kind": "http_route",
+      "entry_name": "POST /orders/{id}/refund",
+      "handler": "app/controllers/orders_controller.rb::OrdersController.refund",
+      "framework": "rails",
+      "method": "POST",
+      "path": "/orders/{id}/refund",
+      "description": "POST /orders/:id/refund",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/orders_controller.rb::OrdersController.refund",
+          "line": 24,
+          "label": "POST /orders/{id}/refund -> OrdersController.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "app/services/refund_service.rb::RefundService.refund",
+          "line": 25,
+          "label": "calls RefundService.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/services/refund_service.rb::RefundService.refund",
+          "line": 8,
+          "label": "charges/changes via stripe",
+          "effect_kind": "payment",
+          "op": "write",
+          "resource": "payment:stripe",
+          "risk": "high_risk"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/services/refund_service.rb::RefundService.refund",
+          "line": 9,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/services/refund_service.rb::RefundService.refund",
+          "line": 10,
+          "label": "writes AuditLog",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:AuditLog",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app/controllers/orders_controller.rb::OrdersController.refund",
+        "app/services/refund_service.rb::RefundService.refund"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        },
+        {
+          "resource": "db:AuditLog",
+          "op": "write"
+        },
+        {
+          "resource": "payment:stripe",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "moves money through stripe (Stripe::Refund.create)",
+          "where": "app/services/refund_service.rb:8"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "app/services/refund_service.rb:9"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes AuditLog",
+          "where": "app/services/refund_service.rb:10"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!",
+        "set_order"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-profile",
+      "name": "GET /profile",
+      "entry_kind": "http_route",
+      "entry_name": "GET /profile",
+      "handler": "app/controllers/profiles_controller.rb::ProfilesController.show",
+      "framework": "rails",
+      "method": "GET",
+      "path": "/profile",
+      "description": "GET /profile",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.show",
+          "line": 6,
+          "label": "GET /profile -> ProfilesController.show",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.show",
+          "line": 7,
+          "label": "reads Profile",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Profile",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/controllers/profiles_controller.rb::ProfilesController.show"
+      ],
+      "resources": [
+        {
+          "resource": "db:Profile",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate_user!"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "patch-profile",
+      "name": "PATCH/PUT /profile",
+      "entry_kind": "http_route",
+      "entry_name": "PATCH /profile",
+      "handler": "app/controllers/profiles_controller.rb::ProfilesController.update",
+      "framework": "rails",
+      "method": "PATCH",
+      "path": "/profile",
+      "description": "PATCH/PUT /profile",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+          "line": 11,
+          "label": "PATCH /profile -> ProfilesController.update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+          "line": 12,
+          "label": "reads Profile",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Profile",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+          "line": 13,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app/controllers/profiles_controller.rb::ProfilesController.update"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        },
+        {
+          "resource": "db:Profile",
+          "op": "read"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "app/controllers/profiles_controller.rb:13"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "config/routes.rb:8"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "put-profile",
+      "name": "PATCH/PUT /profile",
+      "entry_kind": "http_route",
+      "entry_name": "PUT /profile",
+      "handler": "app/controllers/profiles_controller.rb::ProfilesController.update",
+      "framework": "rails",
+      "method": "PUT",
+      "path": "/profile",
+      "description": "PATCH/PUT /profile",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+          "line": 11,
+          "label": "PUT /profile -> ProfilesController.update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+          "line": 12,
+          "label": "reads Profile",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Profile",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/controllers/profiles_controller.rb::ProfilesController.update",
+          "line": 13,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app/controllers/profiles_controller.rb::ProfilesController.update"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        },
+        {
+          "resource": "db:Profile",
+          "op": "read"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "app/controllers/profiles_controller.rb:13"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "config/routes.rb:8"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "job-nightlysyncjob",
+      "name": "job NightlySyncJob",
+      "entry_kind": "message_handler",
+      "entry_name": "job NightlySyncJob",
+      "handler": "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+      "framework": "activejob",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+          "line": 5,
+          "label": "job NightlySyncJob -> NightlySyncJob.perform",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+          "line": 6,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "app/services/inventory_sync.rb::InventorySync.call",
+          "line": 7,
+          "label": "calls InventorySync.call",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/services/inventory_sync.rb::InventorySync.call",
+          "line": 8,
+          "label": "sends to inventory.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:inventory.example.com",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/jobs/nightly_sync_job.rb::NightlySyncJob.perform",
+        "app/services/inventory_sync.rb::InventorySync.call"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        },
+        {
+          "resource": "http:inventory.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (inventory.example.com)",
+          "where": "app/services/inventory_sync.rb:8"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "job-order-prune-abandoned-1-day",
+      "name": "job Order.prune_abandoned (1.day)",
+      "entry_kind": "scheduled_job",
+      "entry_name": "job Order.prune_abandoned (1.day)",
+      "handler": "app/models/order.rb::Order.prune_abandoned",
+      "framework": "whenever",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/models/order.rb::Order.prune_abandoned",
+          "line": 8,
+          "label": "job Order.prune_abandoned (1.day) -> Order.prune_abandoned",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/models/order.rb::Order.prune_abandoned",
+          "line": 9,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/models/order.rb::Order.prune_abandoned"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes database records",
+          "where": "app/models/order.rb:9"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_admin_reports",
+      "flow_id": "get-admin-reports",
+      "description": "GET /admin/reports. Reads Report.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/reports",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_health",
+      "flow_id": "get-health",
+      "description": "GET /health. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/health",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_legacy_orders",
+      "flow_id": "get-legacy-orders",
+      "description": "GET /orders. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/legacy_orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_orders",
+      "flow_id": "get-orders",
+      "description": "GET /orders. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_orders",
+      "flow_id": "post-orders",
+      "description": "POST /orders. Changes Order, email.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "coupon_code": {
+            "type": "string",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_orders_by_id",
+      "flow_id": "get-orders-id",
+      "description": "GET /orders/:id. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "refund_orders_by_id",
+      "flow_id": "post-orders-id-refund",
+      "description": "POST /orders/:id/refund. Changes AuditLog, database, stripe.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/orders/{id}/refund",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "amount_cents": {
+            "type": "string",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_profile",
+      "flow_id": "get-profile",
+      "description": "GET /profile. Reads Profile.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/profile",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "update_profile",
+      "flow_id": "patch-profile",
+      "description": "PATCH/PUT /profile. Reads Profile. Changes database.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PATCH",
+      "path": "/profile",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "replace_profile",
+      "flow_id": "put-profile",
+      "description": "PATCH/PUT /profile. Reads Profile. Changes database.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PUT",
+      "path": "/profile",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "reports-agent",
+        "name": "Reports agent",
+        "role": "specialist",
+        "description": "Handles reports requests with 1 tool, all read-only.",
+        "domain": "reports",
+        "flows": [
+          "get-admin-reports"
+        ],
+        "tool_flows": [
+          "get-admin-reports"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "health-agent",
+        "name": "Health agent",
+        "role": "specialist",
+        "description": "Handles health requests with 1 tool, all read-only.",
+        "domain": "health",
+        "flows": [
+          "get-health"
+        ],
+        "tool_flows": [
+          "get-health"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "legacy-orders-agent",
+        "name": "Legacy orders agent",
+        "role": "specialist",
+        "description": "Handles legacy orders requests with 1 tool, all read-only.",
+        "domain": "legacy-orders",
+        "flows": [
+          "get-legacy-orders"
+        ],
+        "tool_flows": [
+          "get-legacy-orders"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 4 tools; 2 change data and need approval.",
+        "domain": "orders",
+        "flows": [
+          "get-orders",
+          "get-orders-id",
+          "post-orders",
+          "post-orders-id-refund"
+        ],
+        "tool_flows": [
+          "get-orders",
+          "get-orders-id",
+          "post-orders",
+          "post-orders-id-refund"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "profile-agent",
+        "name": "Profile agent",
+        "role": "specialist",
+        "description": "Handles profile requests with 3 tools; 2 change data and need approval.",
+        "domain": "profile",
+        "flows": [
+          "get-profile",
+          "patch-profile",
+          "put-profile"
+        ],
+        "tool_flows": [
+          "get-profile",
+          "patch-profile",
+          "put-profile"
+        ],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 3 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "job-nightlysyncjob",
+          "job-order-prune-abandoned-1-day",
+          "rake-maintenance-purge-carts"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "post-orders",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "sends email outside the system"
+      },
+      {
+        "flow_id": "post-orders-id-refund",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "moves money through stripe (Stripe::Refund.create)"
+      },
+      {
+        "flow_id": "patch-profile",
+        "agent": "profile-agent",
+        "level": "policy",
+        "reason": "writes database"
+      },
+      {
+        "flow_id": "put-profile",
+        "agent": "profile-agent",
+        "level": "policy",
+        "reason": "writes database"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "get-admin-reports",
+        "get-profile",
+        "patch-profile",
+        "put-profile",
+        "job-nightlysyncjob"
+      ],
+      "evidence": [
+        "GET /admin/reports: report",
+        "GET /profile: file",
+        "PATCH /profile: file",
+        "PUT /profile: file",
+        "job NightlySyncJob: form"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-health",
+        "get-legacy-orders",
+        "get-orders",
+        "get-orders-id"
+      ],
+      "evidence": [
+        "GET /health: order",
+        "GET /legacy_orders: order, status",
+        "GET /orders: order, status",
+        "GET /orders/{id}: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 6 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 5,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-admin-reports",
+          "get-health",
+          "get-legacy-orders",
+          "get-orders",
+          "get-orders-id",
+          "get-profile"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 2 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "patch-profile",
+          "put-profile"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 2 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 5 specialist agent(s); add 2 high-risk tool(s) (moves money through stripe; sends email outside the system) behind human approval on every call, and 2 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 19,
+        "risk": "high_risk",
+        "tool_flows": [
+          "post-orders",
+          "post-orders-id-refund"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

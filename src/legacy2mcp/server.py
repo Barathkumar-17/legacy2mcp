@@ -26,7 +26,11 @@ from mcp.server.stdio import stdio_server
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
 from legacy2mcp.adapters.cassandra_adapter import CassandraAdapter
 from legacy2mcp.adapters.db_adapter import DbAdapter
+from legacy2mcp.adapters.edi_adapter import EdiAdapter
+from legacy2mcp.adapters.elasticsearch_adapter import ElasticsearchAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
+from legacy2mcp.adapters.jms_adapter import JmsAdapter
+from legacy2mcp.adapters.mongodb_adapter import MongoAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
 from legacy2mcp.adapters.redis_adapter import RedisAdapter
 from legacy2mcp.adapters.rest_adapter import RestAdapter
@@ -55,16 +59,23 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return RestAdapter(adapter_config.id, adapter_config.rest_settings())
     if adapter_config.type == "queue":
         return QueueAdapter(adapter_config.id, adapter_config.queue_settings())
+    if adapter_config.type == "jms":
+        return JmsAdapter(adapter_config.id, adapter_config.jms_settings())
     if adapter_config.type == "graphql":
         return GraphQLAdapter(adapter_config.id, adapter_config.graphql_settings())
+    if adapter_config.type == "elasticsearch":
+        return ElasticsearchAdapter(adapter_config.id, adapter_config.elasticsearch_settings())
     if adapter_config.type == "sap_rfc":
         return SapRfcAdapter(adapter_config.id, adapter_config.sap_rfc_settings())
     if adapter_config.type == "redis":
         return RedisAdapter(adapter_config.id, adapter_config.redis_settings())
 
-
     if adapter_config.type == "cassandra":
         return CassandraAdapter(adapter_config.id, adapter_config.cassandra_settings())
+    if adapter_config.type == "edi":
+        return EdiAdapter(adapter_config.id, adapter_config.edi_settings())
+    if adapter_config.type == "mongodb":
+        return MongoAdapter(adapter_config.id, adapter_config.mongodb_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 
@@ -123,7 +134,9 @@ class Legacy2McpApp:
             )
 
     @staticmethod
-    def _authorized_tools(adapter_config: AdapterConfig, tool_defs: list[ToolDefinition]) -> list[ToolDefinition]:
+    def _authorized_tools(
+        adapter_config: AdapterConfig, tool_defs: list[ToolDefinition]
+    ) -> list[ToolDefinition]:
         """The adapter's `authorization` patterns applied to what its
         `discover_tools()` returned, so they can only narrow it. A hidden tool
         is never registered: it is absent from tools/list and
@@ -258,7 +271,9 @@ class Legacy2McpApp:
             ]
         )
 
-    async def _on_call_tool(self, ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+    async def _on_call_tool(
+        self, ctx: Any, params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
         arguments = params.arguments or {}
         identity, role = self._caller(ctx)
         try:
@@ -268,7 +283,9 @@ class Legacy2McpApp:
             # are reported as an error *result*, not a JSON-RPC protocol
             # error -- that's what lets a client show the LLM what went
             # wrong instead of surfacing a generic transport failure.
-            return types.CallToolResult(content=[types.TextContent(type="text", text=str(exc))], isError=True)
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text=str(exc))], isError=True
+            )
         return types.CallToolResult(content=content)
 
     async def _dispatch(
@@ -301,7 +318,9 @@ class Legacy2McpApp:
             self.audit.log_call_error(name, started_at, str(exc), identity=identity)
             raise ValueError(str(exc)) from exc
         except Exception as exc:  # pragma: no cover - defensive catch-all
-            self.audit.log_call_error(name, started_at, f"Unexpected error: {exc}", identity=identity)
+            self.audit.log_call_error(
+                name, started_at, f"Unexpected error: {exc}", identity=identity
+            )
             raise
 
         self.audit.log_call_success(name, started_at, identity=identity)

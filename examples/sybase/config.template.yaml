@@ -1,0 +1,42 @@
+# SAP ASE (Sybase) database adapter. The ODBC connection string stays in the
+# environment; this file is safe to commit after reviewing its allowlists.
+#
+#   pip install "legacy2mcp[db-sybase]"
+#   # plus the SAP ASE ODBC driver (or FreeTDS) installed on the host
+#   export LEGACY_SYBASE_DSN='Driver={Adaptive Server Enterprise};Server=db.example;Port=5000;Database=legacy;UID=app;PWD=secret'
+#   legacy2mcp inspect --config config.yaml
+
+server:
+  name: sybase-mcp
+  transport: stdio
+
+adapters:
+  - id: orders
+    type: db
+    config:
+      dialect: sybase
+      dsn_env: LEGACY_SYBASE_DSN
+      allow_write_operations: false
+      timeout_seconds: 15
+      tables:
+        - name: orders
+          schema: dbo
+          operations: [select]
+          columns: [id, status, total, created_at]
+          filterable_columns: [status]
+          max_rows: 200
+      queries:
+        - name: open_orders
+          sql: >
+            SELECT id, status, total
+            FROM dbo.orders
+            WHERE status = :status
+          params:
+            - {name: status, type: string, required: true}
+          max_rows: 100
+          write: false
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

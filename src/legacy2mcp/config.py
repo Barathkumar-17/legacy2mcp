@@ -9,17 +9,23 @@ the app.
 
 v0.1 implements the "soap" adapter type. v0.2 adds "db" (Postgres /
 SQL Server / Oracle, table allowlist + named parameterized queries
-only -- no arbitrary SQL from the LLM, ever). "queue" (RabbitMQ only so
-far) publishes to and peeks at the queues listed in config.
+only -- no arbitrary SQL from the LLM, ever). "queue" (RabbitMQ, IBM MQ
+through pymqi, Kafka through confluent-kafka, or Amazon SQS through boto3)
+publishes to and reads the queues or topics listed in config.
 """
 
 from __future__ import annotations
 
+import codecs
+import ipaddress
 import json
+import math
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import (
@@ -47,8 +53,7 @@ class BasicAuthConfig(BaseModel):
         value = os.environ.get(self.password_env)
         if value is None:
             raise ValueError(
-                f"Environment variable '{self.password_env}' is not set "
-                f"(required for basic auth)."
+                f"Environment variable '{self.password_env}' is not set (required for basic auth)."
             )
         return value
 
@@ -65,8 +70,7 @@ class BearerAuthConfig(BaseModel):
         value = os.environ.get(self.token_env)
         if value is None:
             raise ValueError(
-                f"Environment variable '{self.token_env}' is not set "
-                f"(required for bearer auth)."
+                f"Environment variable '{self.token_env}' is not set (required for bearer auth)."
             )
         return value
 
@@ -100,7 +104,9 @@ class OAuth2AuthConfig(BaseModel):
             if not client_id:
                 raise ValueError(f"Auth file '{self.file}' is missing 'client_id'.")
             if not client_secret:
-                raise ValueError(f"Auth file '{self.file}' is missing 'password' or 'client_secret'.")
+                raise ValueError(
+                    f"Auth file '{self.file}' is missing 'password' or 'client_secret'."
+                )
             return str(token_url), str(client_id), str(client_secret), scope
 
         if not self.token_url:
@@ -127,9 +133,7 @@ AuthConfig = SoapAuthConfig
 def _resolve_file_from_env(env_name: str, purpose: str) -> str:
     value = os.environ.get(env_name)
     if not value:
-        raise ValueError(
-            f"Environment variable '{env_name}' is not set (required for {purpose})."
-        )
+        raise ValueError(f"Environment variable '{env_name}' is not set (required for {purpose}).")
     if not Path(value).is_file():
         raise ValueError(
             f"File named by environment variable '{env_name}' does not exist "
@@ -191,8 +195,7 @@ class SoapSignatureSettings(BaseModel):
     def require_response_certificate(self) -> SoapSignatureSettings:
         if self.verify_response_signature and not self.response_cert_env:
             raise ValueError(
-                "SOAP WS-Security response signature verification requires "
-                "'response_cert_env'."
+                "SOAP WS-Security response signature verification requires 'response_cert_env'."
             )
         if self.require_response_timestamp and not self.verify_response_signature:
             raise ValueError(
@@ -203,9 +206,7 @@ class SoapSignatureSettings(BaseModel):
 
     def resolve(self) -> tuple[str, str, str | None, str | None]:
         key = _resolve_file_from_env(self.key_env, "the SOAP WS-Security signing key")
-        cert = _resolve_file_from_env(
-            self.cert_env, "the SOAP WS-Security signing certificate"
-        )
+        cert = _resolve_file_from_env(self.cert_env, "the SOAP WS-Security signing certificate")
         password: str | None = None
         if self.key_password_env:
             password = os.environ.get(self.key_password_env)
@@ -232,6 +233,9 @@ class SoapWsseSettings(BaseModel):
 
 class SoapAdapterSettings(BaseModel):
     wsdl_url: str
+    # Optional endpoint override for SOAP calls. Useful when the WSDL was
+    # generated against another host, such as a shared login server.
+    service_address: str | None = None
     auth: SoapAuthConfig = Field(default_factory=NoAuthConfig)
     tls: SoapTlsSettings | None = None
     wsse: SoapWsseSettings = Field(default_factory=SoapWsseSettings)
@@ -241,6 +245,13 @@ class SoapAdapterSettings(BaseModel):
     # Delete/Cancel/...) require this flag before they're exposed at all.
     allow_write_operations: bool = False
     timeout_seconds: float = 15.0
+
+    @field_validator("service_address")
+    @classmethod
+    def validate_service_address(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or any(ch.isspace() for ch in value)):
+            raise ValueError("service_address must be a non-empty URL without whitespace")
+        return value
 
 
 class DbTableSettings(BaseModel):
@@ -299,7 +310,8 @@ class DbProcedureSettings(BaseModel):
     # We can't tell from the catalog what a procedure does, so every one
     # counts as a write (hidden unless allow_write_operations: true) unless
     # it's marked read_only here -- and a read_only call runs in a read-only
-    # transaction, so Postgres refuses any table write it attempts anyway.
+    # transaction, so Postgres and Oracle refuse any table write it attempts
+    # anyway (SQL Server, which has no such transaction, rolls the call back).
     read_only: bool = False
     max_rows: int = 200  # caps a function's result set
 
@@ -319,6 +331,8 @@ class DbAdapterSettings(BaseModel):
         "firebird",
         "sqlanywhere",
         "openedge",
+        "sybase",
+        "informix",
     ]
     dsn_env: str
     allow_write_operations: bool = False
@@ -329,9 +343,10 @@ class DbAdapterSettings(BaseModel):
 
     @model_validator(mode="after")
     def _check_procedures(self) -> DbAdapterSettings:
-        if self.procedures and self.dialect != "postgres":
+        if self.procedures and self.dialect not in ("postgres", "mssql", "oracle"):
             raise ValueError(
-                f"procedures: is only supported for dialect 'postgres' so far, not '{self.dialect}'."
+                f"procedures: is only supported for dialects 'postgres', 'mssql' and 'oracle' so far, "
+                f"not '{self.dialect}'."
             )
         names = [p.name for p in self.procedures]
         duplicates = sorted({n for n in names if names.count(n) > 1})
@@ -455,7 +470,9 @@ class RestAdapterSettings(BaseModel):
             r"[A-Za-z0-9_.+-]+/[A-Za-z0-9_.+-]+(?:[ \t]*;[ \t]*[A-Za-z0-9_.+-]+=[A-Za-z0-9_.+-]+)*",
             value,
         ):
-            raise ValueError("accept must be one media type with optional unquoted parameters and no CR/LF")
+            raise ValueError(
+                "accept must be one media type with optional unquoted parameters and no CR/LF"
+            )
         return value
 
 
@@ -496,7 +513,9 @@ class GraphQLAdapterSettings(BaseModel):
     # Custom scalars a variable may use, mapped to the JSON type the server
     # accepts them as (e.g. DateTime: string). Any other non-built-in type
     # is a config error rather than an unchecked object.
-    scalars: dict[str, Literal["string", "integer", "number", "boolean"]] = Field(default_factory=dict)
+    scalars: dict[str, Literal["string", "integer", "number", "boolean"]] = Field(
+        default_factory=dict
+    )
     operations: list[GraphQLOperationSettings] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -512,6 +531,166 @@ class GraphQLAdapterSettings(BaseModel):
                 op._parsed = parse_operation(op.query, op.operation_name, dict(self.scalars))
             except GraphQLDocumentError as exc:
                 raise ValueError(f"operation '{op.name}': {exc}") from exc
+        return self
+
+
+class SearchIndexSettings(BaseModel):
+    """One explicitly allowlisted search index."""
+
+    model_config = {"extra": "forbid"}
+
+    name: str
+    description: str = ""
+    search_fields: list[str] = Field(min_length=1)
+    filter_fields: list[str] = Field(default_factory=list)
+    return_fields: list[str] | None = None
+    max_size: int = Field(default=50, ge=1, le=1000)
+
+    @field_validator("name")
+    @classmethod
+    def _valid_index_name(cls, name: str) -> str:
+        # Elasticsearch/OpenSearch index names are lowercase, at most 255
+        # UTF-8 bytes, and exclude these characters and leading markers.
+        try:
+            name_bytes = name.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("index name must be valid UTF-8") from exc
+        if (
+            not name
+            or len(name_bytes) > 255
+            or name in {".", ".."}
+            or name[0] in "_+-"
+            or name != name.lower()
+            or any(char in name for char in '\\/*?"<>| ,#:')
+            or any(unicodedata.category(char) == "Cc" for char in name)
+        ):
+            raise ValueError("index name violates Elasticsearch/OpenSearch naming rules")
+        return name
+
+    @field_validator("search_fields", "filter_fields", "return_fields")
+    @classmethod
+    def _unique_fields(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return values
+        if any(
+            not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", value)
+            or any(not part for part in value.split("."))
+            for value in values
+        ):
+            raise ValueError("field names must be simple mapping paths")
+        if len(values) != len(set(values)):
+            raise ValueError("field names must be unique")
+        return values
+
+    @model_validator(mode="after")
+    def _default_return_fields(self) -> SearchIndexSettings:
+        if self.return_fields is None:
+            self.return_fields = list(dict.fromkeys(self.search_fields + self.filter_fields))
+        return self
+
+
+class ElasticsearchAdapterSettings(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    backend: Literal["elasticsearch", "opensearch"]
+    hosts: list[str] = Field(min_length=1)
+    username_env: str | None = Field(default=None, min_length=1)
+    password_env: str | None = Field(default=None, min_length=1)
+    api_key_env: str | None = Field(default=None, min_length=1)
+    timeout_seconds: float = Field(default=15.0, gt=0)
+    indices: list[SearchIndexSettings] = Field(min_length=1)
+
+    @field_validator("timeout_seconds")
+    @classmethod
+    def _finite_timeout(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("timeout_seconds must be finite")
+        return value
+
+    @field_validator("username_env", "password_env", "api_key_env")
+    @classmethod
+    def _valid_environment_variable_name(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+            raise ValueError(
+                "credential environment variable names must start with a letter or '_' "
+                "and contain only letters, digits, and '_'"
+            )
+        return value
+
+    @field_validator("hosts")
+    @classmethod
+    def _valid_hosts(cls, hosts: list[str]) -> list[str]:
+        from urllib.parse import urlparse
+
+        normalized: set[tuple[str, str, int | None, str]] = set()
+        for host in hosts:
+            try:
+                parsed = urlparse(host)
+                hostname = parsed.hostname
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError("hosts must be valid HTTP(S) URLs") from exc
+            if (
+                not host
+                or any(char.isspace() for char in host)
+                or parsed.scheme not in {"http", "https"}
+                or not hostname
+                or (port is not None and port == 0)
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+                or "?" in host
+                or "#" in host
+            ):
+                raise ValueError("hosts must be HTTP(S) URLs without embedded credentials")
+            try:
+                if ":" in hostname:
+                    ipaddress.ip_address(hostname)
+                elif any(not label for label in hostname.rstrip(".").split(".")):
+                    raise ValueError("empty hostname label")
+                else:
+                    ascii_hostname = hostname.encode("idna").decode("ascii")
+                    if any(
+                        not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                        for label in ascii_hostname.rstrip(".").split(".")
+                    ):
+                        raise ValueError("invalid hostname label")
+            except (UnicodeError, ValueError) as exc:
+                raise ValueError("hosts must contain a valid hostname or IP address") from exc
+            effective_port = port or (443 if parsed.scheme.lower() == "https" else 80)
+            key = (parsed.scheme.lower(), hostname.lower(), effective_port, parsed.path.rstrip("/"))
+            if key in normalized:
+                raise ValueError("hosts must not contain duplicates")
+            normalized.add(key)
+        return hosts
+
+    @model_validator(mode="after")
+    def _auth_and_indices(self) -> ElasticsearchAdapterSettings:
+        if (self.username_env is None) != (self.password_env is None):
+            raise ValueError("username_env and password_env must be configured together")
+        if self.api_key_env and self.username_env:
+            raise ValueError("configure either api_key_env or username_env/password_env")
+        if self.api_key_env or self.username_env:
+            from urllib.parse import urlparse
+
+            for host in self.hosts:
+                parsed = urlparse(host)
+                if parsed.scheme.lower() == "http" and parsed.hostname not in {
+                    "localhost",
+                    "127.0.0.1",
+                    "::1",
+                }:
+                    raise ValueError("credentials cannot be sent to a remote HTTP host; use HTTPS")
+        reserved = {"query", "size"}
+        for index in self.indices:
+            if reserved.intersection(index.filter_fields):
+                raise ValueError(
+                    "filter_fields must not use reserved tool argument names: query, size"
+                )
+        names = [item.name for item in self.indices]
+        if len(names) != len(set(names)):
+            raise ValueError("indices must not contain duplicate names")
         return self
 
 
@@ -539,7 +718,37 @@ class QueueSettings(BaseModel):
     # queue each peek counts toward its `delivery-limit`. False drops the peek
     # tool for this queue even when its direction is read or both.
     peek: bool = True
+    # Amazon SQS only: this queue's URL, an explicit allowlist entry. Never
+    # list queues through the API, and never put credentials in the URL.
+    url: str | None = None
+    # Amazon SQS only: ReceiveMessage still counts toward the queue's redrive
+    # maxReceiveCount, so a peek can move messages to its dead-letter queue.
+    # False leaves peeks refused on a queue that has a redrive policy.
+    allow_redrive_peek: bool = False
     fields: list[QueueFieldSettings] = Field(default_factory=list)
+
+    @field_validator("url")
+    @classmethod
+    def _valid_queue_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        parts = urlsplit(value)
+        loopback = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (
+            parts.scheme not in {"https", "http"}
+            or (parts.scheme == "http" and not loopback)
+            or not parts.hostname
+            or any(ch.isspace() for ch in value)
+            or parts.username
+            or parts.password
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError(
+                "must be an https:// queue URL (or http:// only for localhost) without "
+                "credentials, query or fragment"
+            )
+        return value
 
 
 def queue_tool_suffix(queue_name: str) -> str:
@@ -548,16 +757,140 @@ def queue_tool_suffix(queue_name: str) -> str:
 
 
 class QueueAdapterSettings(BaseModel):
-    broker: Literal["rabbitmq"] = "rabbitmq"
-    # Names the environment variable holding the broker URL
-    # (amqp(s)://user:pass@host/vhost) -- never the URL itself.
-    url_env: str
-    # Publishing is a write: no publish tool exists unless this is true.
+    # `rabbitmq` speaks AMQP through pika; `ibmmq` speaks MQI through pymqi;
+    # `kafka` speaks the Kafka protocol through confluent-kafka, with each
+    # queue `name` being a topic; `sqs` speaks Amazon SQS through boto3, with
+    # each queue `name` carrying its own allowlisted `url`. Each broker reads
+    # its own connection keys (below); mixing them is a config error rather
+    # than a silently ignored key.
+    broker: Literal["rabbitmq", "ibmmq", "kafka", "sqs"] = "rabbitmq"
+    # RabbitMQ: names the environment variable holding the broker URL
+    # (amqp(s)://user:pass@host/vhost). Kafka: names the environment variable
+    # holding the bootstrap servers (host:9092[,host2:9092]). Never the value
+    # itself.
+    url_env: str | None = None
+    # Amazon SQS: region (when unset, the AWS chain / AWS_REGION decides) and
+    # optional env var names for explicit credentials. When the credential env
+    # names are unset, the standard AWS chain (profile, instance/task role,
+    # environment) is used.
+    region: str | None = None
+    access_key_id_env: str | None = None
+    secret_access_key_env: str | None = None
+    session_token_env: str | None = None
+    # IBM MQ: the queue manager, server-connection channel and listener to
+    # connect to. `host` plus `port` becomes the MQI connection name,
+    # "host(port)".
+    queue_manager: str | None = None
+    channel: str | None = None
+    host: str | None = None
+    port: int = Field(default=1414, ge=1, le=65535)
+    # IBM MQ or Kafka SASL credentials: environment variable names, never
+    # values. On IBM MQ both are optional -- an MQ client with no user connects
+    # unauthenticated, which a channel set to MQCSP or TLS-only authentication
+    # still accepts. On Kafka both are required with a SASL_* security_protocol
+    # and refused without one.
+    user_env: str | None = None
+    password_env: str | None = None
+    # IBM MQ TLS: the channel's SSLCIPH, and the environment variable naming
+    # the client key repository (a directory holding the key database and its
+    # stash file). Without a cipher spec the connection is plain TCP.
+    ssl_cipher_spec: str | None = None
+    ssl_key_repository_env: str | None = None
+    # Kafka: how the client talks to the brokers (unset means PLAINTEXT), and
+    # with SASL_PLAINTEXT / SASL_SSL the SASL mechanism to log in with.
+    security_protocol: Literal["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"] | None = None
+    sasl_mechanism: Literal["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] | None = None
+    # Publishing (or putting) is a write: no write tool exists unless this is true.
     allow_write_operations: bool = False
     timeout_seconds: float = Field(default=5.0, gt=0)
-    # Largest body a publish may send; a peeked body beyond it is cut short.
+    # Largest body a write may send; a read body beyond it is cut short.
     max_body_bytes: int = Field(default=65536, ge=1)
     queues: list[QueueSettings] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _broker_settings(self) -> QueueAdapterSettings:
+        def stray(keys: tuple[str, ...]) -> list[str]:
+            return [name for name in keys if getattr(self, name) not in (None, "")]
+
+        if self.broker in ("rabbitmq", "kafka"):
+            if not self.url_env:
+                raise ValueError(f"url_env is required for broker '{self.broker}'")
+            if found := stray(_IBMMQ_KEYS):
+                raise ValueError(f"{', '.join(found)} only applies to broker 'ibmmq'")
+        if self.broker == "rabbitmq":
+            if found := stray(_CREDENTIAL_KEYS):
+                raise ValueError(f"{', '.join(found)} only applies to broker 'ibmmq' or 'kafka'")
+        if self.broker in ("rabbitmq", "ibmmq"):
+            if found := stray(_KAFKA_KEYS):
+                raise ValueError(f"{', '.join(found)} only applies to broker 'kafka'")
+        if self.broker == "ibmmq":
+            missing = [name for name in ("queue_manager", "channel", "host") if not getattr(self, name)]
+            if missing:
+                plural = "are" if len(missing) > 1 else "is"
+                raise ValueError(f"{', '.join(missing)} {plural} required for broker 'ibmmq'")
+            if self.url_env:
+                raise ValueError("url_env only applies to broker 'rabbitmq' or 'kafka'")
+        if self.broker == "kafka":
+            self._kafka_sasl_settings()
+        if self.broker == "sqs":
+            if self.url_env:
+                raise ValueError("url_env only applies to broker 'rabbitmq' or 'kafka'")
+            if found := stray((*_IBMMQ_KEYS, *_KAFKA_KEYS, *_CREDENTIAL_KEYS)):
+                raise ValueError(f"{', '.join(found)} does not apply to broker 'sqs'")
+            if bool(self.access_key_id_env) != bool(self.secret_access_key_env):
+                raise ValueError(
+                    "access_key_id_env and secret_access_key_env must be set together"
+                )
+            if self.session_token_env and not self.access_key_id_env:
+                raise ValueError(
+                    "session_token_env needs access_key_id_env and secret_access_key_env"
+                )
+            for queue in self.queues:
+                if not queue.url:
+                    raise ValueError(
+                        f"queue '{queue.name}': url is required for broker 'sqs'"
+                    )
+                if queue.max_messages > 10:
+                    raise ValueError(
+                        f"queue '{queue.name}': max_messages cannot exceed 10 for SQS "
+                        "(ReceiveMessage returns at most 10 messages)"
+                    )
+        else:
+            if found := stray(_SQS_KEYS):
+                raise ValueError(f"{', '.join(found)} only applies to broker 'sqs'")
+            for queue in self.queues:
+                if queue.url:
+                    raise ValueError(
+                        f"queue '{queue.name}': url only applies to broker 'sqs'"
+                    )
+                if queue.allow_redrive_peek:
+                    raise ValueError(
+                        f"queue '{queue.name}': allow_redrive_peek only applies to broker 'sqs'"
+                    )
+        return self
+
+    def _kafka_sasl_settings(self) -> None:
+        protocol = self.kafka_security_protocol()
+        if protocol.startswith("SASL_"):
+            missing = [
+                name for name in ("sasl_mechanism", *_CREDENTIAL_KEYS) if not getattr(self, name)
+            ]
+            if missing:
+                plural = "are" if len(missing) > 1 else "is"
+                raise ValueError(
+                    f"{', '.join(missing)} {plural} required when security_protocol is {protocol}"
+                )
+        else:
+            found = [
+                name
+                for name in ("sasl_mechanism", *_CREDENTIAL_KEYS)
+                if getattr(self, name) not in (None, "")
+            ]
+            if found:
+                raise ValueError(
+                    f"{', '.join(found)} only applies when security_protocol is "
+                    "SASL_PLAINTEXT or SASL_SSL"
+                )
 
     @model_validator(mode="after")
     def _distinct_tool_names(self) -> QueueAdapterSettings:
@@ -573,10 +906,167 @@ class QueueAdapterSettings(BaseModel):
         return self
 
     def resolve_url(self) -> str:
-        value = os.environ.get(self.url_env)
+        value = os.environ.get(self.url_env) if self.url_env else None
         if not value:
             raise ValueError(
                 f"Environment variable '{self.url_env}' is not set (required for the broker URL)."
+            )
+        return value
+
+    def kafka_security_protocol(self) -> str:
+        return self.security_protocol or "PLAINTEXT"
+
+    def resolve_kafka_bootstrap(self) -> str:
+        """The bootstrap servers from the environment variable named in
+        `url_env`. The value is never echoed in an error."""
+        value = os.environ.get(self.url_env) if self.url_env else None
+        if not value or not value.strip():
+            raise ValueError(
+                f"Environment variable '{self.url_env}' is not set (required for the Kafka "
+                "bootstrap servers)."
+            )
+        return value.strip()
+
+    def resolve_kafka_credentials(self) -> tuple[str, str] | None:
+        """The SASL user and password from the environment variables named in
+        config, or None when the security protocol has no SASL."""
+        if not self.kafka_security_protocol().startswith("SASL_"):
+            return None
+        user = self._env_value(self.user_env, "the Kafka SASL user")
+        password = self._env_value(self.password_env, "the Kafka SASL password")
+        return user or "", password or ""
+
+    def resolve_sqs_credentials(self) -> tuple[str | None, str | None, str | None]:
+        """The SQS access key id, secret access key and optional session token
+        from the environment variables named in config, or (None, None, None)
+        when no explicit credentials are configured (the standard AWS chain
+        then decides)."""
+        access_key = self._env_value(self.access_key_id_env, "the SQS access key id")
+        secret_key = self._env_value(self.secret_access_key_env, "the SQS secret access key")
+        session_token = self._env_value(self.session_token_env, "the SQS session token")
+        return access_key, secret_key, session_token
+
+    def ibmmq_conn_info(self) -> str:
+        """The MQI connection name, `host(port)`, built from config only."""
+        return f"{self.host}({self.port})"
+
+    def resolve_ibmmq_credentials(self) -> tuple[str | None, str | None]:
+        """The MQ user and password from the environment variables named in
+        config. Returns (None, None) when neither is configured."""
+        user = self._env_value(self.user_env, "the MQ user")
+        password = self._env_value(self.password_env, "the MQ password")
+        if user and password is None:
+            # pymqi refuses a user without a password string.
+            password = ""
+        return user, password
+
+    @staticmethod
+    def _env_value(name: str | None, what: str) -> str | None:
+        if not name:
+            return None
+        value = os.environ.get(name)
+        if value is None:
+            raise ValueError(f"Environment variable '{name}' is not set (required for {what}).")
+        return value
+
+
+# The IBM MQ connection keys: a `broker: rabbitmq` or `kafka` config may not
+# set them.
+_IBMMQ_KEYS = (
+    "queue_manager",
+    "channel",
+    "host",
+    "ssl_cipher_spec",
+    "ssl_key_repository_env",
+)
+# Credential env var names, read by IBM MQ and by Kafka SASL, not by RabbitMQ
+# (its URL carries the credentials).
+_CREDENTIAL_KEYS = ("user_env", "password_env")
+# The Kafka-only keys.
+_KAFKA_KEYS = ("security_protocol", "sasl_mechanism")
+# The SQS-only keys.
+_SQS_KEYS = (
+    "region",
+    "access_key_id_env",
+    "secret_access_key_env",
+    "session_token_env",
+)
+
+
+class JmsFieldSettings(BaseModel):
+    """One field of a JMS destination's JSON message body."""
+
+    name: str = Field(min_length=1)
+    type: Literal["string", "integer", "number", "boolean", "object", "array"] = "string"
+    required: bool = False
+    description: str = ""
+
+
+class JmsDestinationSettings(BaseModel):
+    """One allowlisted JMS destination. The LLM never names a destination:
+    each entry becomes a fixed `browse_<name>` or `send_<name>` tool."""
+
+    name: str = Field(min_length=1)
+    kind: Literal["queue", "topic"] = "queue"
+    direction: Literal["read", "write", "both"] = "both"
+    description: str = ""
+    # Upper bound for one browse call; the tool's max_messages can only lower it.
+    max_messages: int = Field(default=10, ge=1, le=1000)
+    # Browsing a queue hands back unacknowledged messages, which a broker can
+    # mark redelivered. False drops the browse tool for this destination.
+    browse: bool = True
+    fields: list[JmsFieldSettings] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        if value.startswith("/") or any(
+            ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value
+        ):
+            raise ValueError(
+                "name must not start with '/' or contain whitespace or control characters"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _topics_are_send_only(self) -> JmsDestinationSettings:
+        if self.kind == "topic" and self.direction in ("read", "both"):
+            raise ValueError(
+                "topic destinations support only direction: write; "
+                "browsing a topic is not offered"
+            )
+        return self
+
+
+class JmsAdapterSettings(BaseModel):
+    # Names the environment variable holding the STOMP URL
+    # (stomp(s)://user:pass@host:port) -- never the URL itself.
+    url_env: str = Field(min_length=1)
+    # Sending is a write: no send tool exists unless this is true.
+    allow_write_operations: bool = False
+    timeout_seconds: float = Field(default=5.0, gt=0)
+    # Largest body a send may publish; a longer browsed body is cut short.
+    max_body_bytes: int = Field(default=65536, ge=1)
+    destinations: list[JmsDestinationSettings] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _distinct_tool_names(self) -> JmsAdapterSettings:
+        seen: dict[str, str] = {}
+        for destination in self.destinations:
+            suffix = queue_tool_suffix(destination.name)
+            if suffix in seen:
+                raise ValueError(
+                    f"destinations: '{seen[suffix]}' and '{destination.name}' would get "
+                    f"the same tool name ('{suffix}')."
+                )
+            seen[suffix] = destination.name
+        return self
+
+    def resolve_url(self) -> str:
+        value = os.environ.get(self.url_env)
+        if not value:
+            raise ValueError(
+                f"Environment variable '{self.url_env}' is not set (required for the JMS URL)."
             )
         return value
 
@@ -676,6 +1166,114 @@ class RedisAdapterSettings(BaseModel):
 def redis_tool_suffix(key_name: str) -> str:
     """`user-profile` -> `user_profile`: the part of a tool name a key adds."""
     return re.sub(r"[^A-Za-z0-9_]", "_", key_name)
+
+
+_MONGO_FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_MONGO_RANGE_TYPES = ("integer", "number", "datetime")
+
+
+class MongoFieldSettings(BaseModel):
+    """One allowlisted top-level document field. Every listed field is
+    projected into results; `filter` decides whether the LLM can also
+    filter on it (equality: `<name>`, range: `<name>_gte` / `<name>_lte`)."""
+
+    model_config = {"extra": "forbid"}
+
+    name: str
+    type: Literal["string", "integer", "number", "boolean", "objectid", "datetime"] = "string"
+    filter: Literal["none", "equality", "range"] = "none"
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> MongoFieldSettings:
+        if not _MONGO_FIELD_NAME.match(self.name):
+            raise ValueError(
+                f"field '{self.name}': use a plain top-level field name (letters, digits, "
+                f"underscore; no '$' or '.')."
+            )
+        if self.filter == "range" and self.type not in _MONGO_RANGE_TYPES:
+            raise ValueError(
+                f"field '{self.name}': range filters need type {', '.join(_MONGO_RANGE_TYPES)}, "
+                f"not '{self.type}'."
+            )
+        return self
+
+    def param_names(self) -> list[str]:
+        if self.filter == "equality":
+            return [self.name]
+        if self.filter == "range":
+            return [f"{self.name}_gte", f"{self.name}_lte"]
+        return []
+
+
+class MongoCollectionSettings(BaseModel):
+    """One allowlisted collection, exposed as a fixed `find_<collection>` tool.
+    Fields not listed here are never filterable and never returned."""
+
+    model_config = {"extra": "forbid"}
+
+    name: str = Field(min_length=1)
+    description: str = ""
+    # Upper bound for one find call; the tool's own `limit` can only lower it.
+    max_rows: int = Field(default=50, ge=1, le=1000)
+    fields: list[MongoFieldSettings] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> MongoCollectionSettings:
+        if "$" in self.name or self.name.startswith("system."):
+            raise ValueError(f"collection '{self.name}': '$' and system.* collections are not allowed.")
+        names = [f.name for f in self.fields]
+        duplicates = sorted({n for n in names if names.count(n) > 1})
+        if duplicates:
+            raise ValueError(f"collection '{self.name}': fields lists {', '.join(duplicates)} more than once.")
+        params = ["limit"] + [p for f in self.fields for p in f.param_names()]
+        clashes = sorted({p for p in params if params.count(p) > 1})
+        if clashes:
+            raise ValueError(
+                f"collection '{self.name}': tool parameter(s) {', '.join(clashes)} would be "
+                f"defined twice (`limit` is reserved)."
+            )
+        return self
+
+
+def mongo_tool_suffix(collection_name: str) -> str:
+    """`order.events` -> `order_events`: the part of a tool name a collection adds."""
+    return re.sub(r"[^A-Za-z0-9_]", "_", collection_name)
+
+
+class MongoAdapterSettings(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    # Names the environment variable holding the connection string
+    # (mongodb[+srv]://user:pass@host/...) -- never the URI itself.
+    dsn_env: str = Field(min_length=1)
+    database: str = Field(min_length=1)
+    # No write tools exist yet; kept so the safety default is explicit in config.
+    allow_write_operations: bool = False
+    timeout_seconds: float = Field(default=15.0, gt=0)
+    collections: list[MongoCollectionSettings] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _distinct_tool_names(self) -> MongoAdapterSettings:
+        seen: dict[str, str] = {}
+        for collection in self.collections:
+            suffix = mongo_tool_suffix(collection.name)
+            if suffix in seen:
+                raise ValueError(
+                    f"collections: '{seen[suffix]}' and '{collection.name}' would get the same "
+                    f"tool name ('{suffix}')."
+                )
+            seen[suffix] = collection.name
+        return self
+
+    def resolve_dsn(self) -> str:
+        value = os.environ.get(self.dsn_env)
+        if not value:
+            raise ValueError(
+                f"Environment variable '{self.dsn_env}' is not set (required for the MongoDB "
+                f"connection string)."
+            )
+        return value
 
 
 class SapConnectionSettings(BaseModel):
@@ -778,6 +1376,90 @@ class SapAdapterSettings(BaseModel):
         return self
 
 
+class EdiFolderSettings(BaseModel):
+    """One explicitly allowlisted inbound directory holding EDI files."""
+
+    model_config = {"extra": "forbid"}
+
+    name: str = Field(min_length=1)
+    path: str = Field(min_length=1)
+    format: Literal["auto", "x12", "edifact"] = "auto"
+    transaction_sets: list[str] = Field(default_factory=list)
+    file_extensions: list[str] = Field(
+        default_factory=lambda: [".edi", ".x12", ".edifact", ".txt"]
+    )
+    description: str = ""
+    encoding: str | None = None
+
+    @field_validator("encoding")
+    @classmethod
+    def _valid_encoding(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("encoding must not be blank.")
+        try:
+            codecs.lookup(stripped)
+        except LookupError as exc:
+            raise ValueError(f"unknown text encoding '{stripped}'.") from exc
+        return stripped
+
+    @field_validator("name", "path")
+    @classmethod
+    def _non_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("value must not be blank.")
+        return stripped
+
+    @field_validator("transaction_sets")
+    @classmethod
+    def _normalize_transaction_sets(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for item in values:
+            code = item.strip().upper()
+            if not code:
+                raise ValueError("transaction_sets entries must not be blank.")
+            normalized.append(code)
+        return normalized
+
+    @field_validator("file_extensions")
+    @classmethod
+    def _normalize_extensions(cls, values: list[str]) -> list[str]:
+        if not values:
+            raise ValueError("file_extensions must include at least one extension.")
+        normalized: list[str] = []
+        for ext in values:
+            cleaned = ext.strip().lower()
+            if not cleaned:
+                raise ValueError("file_extensions entries must not be blank.")
+            if not cleaned.startswith("."):
+                cleaned = f".{cleaned}"
+            normalized.append(cleaned)
+        return normalized
+
+
+class EdiAdapterSettings(BaseModel):
+    """Configuration for the read-only EDI X12 / UN/EDIFACT document adapter."""
+
+    model_config = {"extra": "forbid"}
+
+    folders: list[EdiFolderSettings] = Field(min_length=1)
+    max_file_bytes: int = Field(default=1_048_576, gt=0)
+    max_list_results: int = Field(default=100, gt=0)
+    max_scan_files: int = Field(default=500, gt=0)
+
+    @model_validator(mode="after")
+    def _distinct_folders(self) -> EdiAdapterSettings:
+        seen: set[str] = set()
+        for folder in self.folders:
+            if folder.name in seen:
+                raise ValueError(f"folders: duplicate folder name '{folder.name}'.")
+            seen.add(folder.name)
+        return self
+
+
 class AdapterAuthorizationConfig(BaseModel):
     """`adapters[].authorization`: glob patterns over this adapter's tool
     names, written without the `<adapter_id>_` prefix. They are applied to
@@ -821,7 +1503,22 @@ class AdapterAuthorizationConfig(BaseModel):
 
 class AdapterConfig(BaseModel):
     id: str
-    type: Literal["soap", "db", "rest", "queue", "sap_rfc", "graphql", "redis", "cassandra"]
+    type: Literal[
+        "soap",
+        "db",
+        "rest",
+        "queue",
+        "sap_rfc",
+        "graphql",
+        "elasticsearch",
+        "redis",
+        "cassandra",
+        "jms",
+
+
+        "edi",
+        "mongodb",
+    ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
     authorization: AdapterAuthorizationConfig | None = None
@@ -855,6 +1552,12 @@ class AdapterConfig(BaseModel):
         if self.type != "graphql":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'graphql'.")
         return GraphQLAdapterSettings.model_validate(self.config)
+
+    def elasticsearch_settings(self) -> ElasticsearchAdapterSettings:
+        if self.type != "elasticsearch":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'elasticsearch'.")
+        return ElasticsearchAdapterSettings.model_validate(self.config)
+
     def sap_rfc_settings(self) -> SapAdapterSettings:
         if self.type != "sap_rfc":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'sap_rfc'.")
@@ -864,6 +1567,22 @@ class AdapterConfig(BaseModel):
         if self.type != "redis":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'redis'.")
         return RedisAdapterSettings.model_validate(self.config)
+
+    def jms_settings(self) -> JmsAdapterSettings:
+        if self.type != "jms":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'jms'.")
+        return JmsAdapterSettings.model_validate(self.config)
+
+
+    def edi_settings(self) -> EdiAdapterSettings:
+        if self.type != "edi":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
+        return EdiAdapterSettings.model_validate(self.config)
+
+    def mongodb_settings(self) -> MongoAdapterSettings:
+        if self.type != "mongodb":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mongodb'.")
+        return MongoAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):
@@ -1001,7 +1720,9 @@ class Legacy2McpConfig(BaseModel):
         owner: dict[str, str] = {}
         for where, token, label in named:
             if token in tokens:
-                raise ConfigError(f"{owner[token]} and {where} hold the same token; each needs its own")
+                raise ConfigError(
+                    f"{owner[token]} and {where} hold the same token; each needs its own"
+                )
             tokens[token] = label
             owner[token] = where
         return tokens
@@ -1040,12 +1761,12 @@ def load_config(path: str) -> Legacy2McpConfig:
         cfg = Legacy2McpConfig.model_validate(raw)
         config_dir = Path(path).resolve().parent
         for adapter in cfg.adapters:
-            if adapter.type == 'soap' and isinstance(adapter.config, dict):
-                auth_cfg = adapter.config.get('auth')
-                if isinstance(auth_cfg, dict) and auth_cfg.get('type') == 'oauth2':
-                    f_val = auth_cfg.get('file')
+            if adapter.type == "soap" and isinstance(adapter.config, dict):
+                auth_cfg = adapter.config.get("auth")
+                if isinstance(auth_cfg, dict) and auth_cfg.get("type") == "oauth2":
+                    f_val = auth_cfg.get("file")
                     if f_val and not Path(f_val).is_absolute():
-                        auth_cfg['file'] = str((config_dir / f_val).resolve())
+                        auth_cfg["file"] = str((config_dir / f_val).resolve())
         return cfg
     except ValidationError as exc:
         problems = "; ".join(

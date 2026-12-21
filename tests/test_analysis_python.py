@@ -1679,6 +1679,45 @@ _ONE_ROOT_FALLBACKS = {
         main = Ordered("main")
         attach(main, db, "tool")
     """,
+    "root_attached_next_to_a_cloup_root": """
+        import click
+        import cloup
+
+        main = cloup.Group("main")
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def mount(group, name):
+            main.add_command(group, name)
+
+        mount(db, "old")
+    """,
+    "built_command_added_in_a_function": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        cmd = click.Command("version")
+        db.add_command(cmd)
+
+        def alias(name):
+            cmd = click.Command(name)
+            db.add_command(cmd)
+
+        alias("schema")
+    """,
     "commands_edited_through_parameter": """
         import click
 

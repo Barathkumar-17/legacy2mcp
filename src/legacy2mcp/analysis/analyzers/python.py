@@ -333,6 +333,13 @@ _GROUP_CLASSES = {"click.Group", "click.core.Group", "click.MultiCommand", "clic
                   "click.CommandCollection", "click.core.CommandCollection", "typer.core.TyperGroup"}
 
 
+def _group_class_name(qualified: str) -> bool:
+    """`click.Group`, `cloup.Group`, `DefaultGroup`, `FlaskGroup`, ...: not rich's or asyncio's."""
+    return qualified in _GROUP_CLASSES or (
+        qualified.endswith(("Group", "CommandCollection"))
+        and not qualified.startswith(("rich.", "asyncio.", "anyio.", "trio.", "taskgroup.")))
+
+
 def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[str]]:
     """Classes defined here that are click groups (built on one of `_GROUP_CLASSES`,
     maybe through other classes here), and those that may be: also any built
@@ -345,7 +352,7 @@ def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[s
         grew = False
         for name, node in classes.items():
             bases = [dotted(base) or "" for base in node.bases]
-            is_group = any(imports.qualify(b) in _GROUP_CLASSES or b in groups for b in bases)
+            is_group = any(_group_class_name(imports.qualify(b)) or b in groups for b in bases)
             may_be = is_group or any(b in maybe or (b not in classes and b != "object") for b in bases)
             if (is_group and name not in groups) or (may_be and name not in maybe):
                 groups |= {name} if is_group else set()
@@ -994,7 +1001,7 @@ class PythonAnalyzer:
                   and isinstance(target := node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
                   and (isinstance(node, ast.AnnAssign) or len(node.targets) == 1)
                   and isinstance(node.value, ast.Call)
-                  and (imports.qualify(dotted(node.value.func) or "") in _GROUP_CLASSES
+                  and (_group_class_name(imports.qualify(dotted(node.value.func) or ""))
                        or dotted(node.value.func) in group_classes)):
                 parents.setdefault(target.id, []).append((None, None))  # `cli = click.Group()`: a program of its own
         # 2. typer < 0.14 also took a name from sub.callback(...); read before add_typer below.
@@ -1028,7 +1035,9 @@ class PythonAnalyzer:
                 elif name is None:  # its own name: as declared here, an import's is often its variable's
                     if isinstance(cmd, ast.Name):
                         known = declared.get(cmd.id) or (
-                            [_possible_names(cmd.id)] if cmd.id in imports.map else [built_names.get(cmd.id, unknown)])
+                            [_possible_names(cmd.id)] if cmd.id in imports.map
+                            else [built_names.get(cmd.id, unknown) if id(node) in top_ids and top_bound[cmd.id] == 1
+                                  else unknown])
                     elif isinstance(cmd, ast.Attribute):  # `module.deploy`: likely named after itself
                         known = [_possible_names(cmd.attr)]
                     else:

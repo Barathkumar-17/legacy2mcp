@@ -336,10 +336,10 @@ what comes back. Everything it handles is protected health information (PHI).
    whatever the model's client keeps: redaction protects the audit log, not the
    result. There is no field-level masking of the reply. The audit log is still
    an unencrypted local file, so keep it access-controlled. The adapter has been
-   tested against a fake endpoint only, not a real HL7 system. Replies are read as
-   UTF-8 (undecodable bytes are replaced), so an endpoint using another character
-   set in MSH-18 may show altered text, and the TLS option does not support
-   client certificates.
+   tested against a fake endpoint only, not a real HL7 system. Replies must be
+   valid UTF-8: anything else fails with an error rather than being returned with
+   altered text, so an endpoint using another character set in MSH-18 is not
+   supported. The TLS option does not support client certificates.
 
 ## GraphQL adapter
 

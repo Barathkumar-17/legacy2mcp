@@ -162,6 +162,20 @@ def test_adapter_settings_reject_bad_values(bad):
         _settings(**bad)
 
 
+@pytest.mark.parametrize("key", ["password", "token", "secret", "psk", "api_key", "username"])
+def test_no_inline_secret_settings_exist(key):
+    # MLLP has no login, so there is no credential to configure, in YAML or from
+    # the environment; a secret pasted into the config is refused, not ignored.
+    with pytest.raises(ValidationError):
+        _settings(**{key: "hunter2"})
+
+
+def test_default_tools_are_all_reads_and_nothing_can_send_a_write():
+    tools = Hl7Adapter("hl7", _settings(allow_write_operations=False)).discover_tools()
+    assert all(t.metadata["side_effect"] == "read" and not t.metadata.get("write") for t in tools)
+    assert not any(w in t.name for t in tools for w in ("adt", "orm", "send", "write", "admit"))
+
+
 def test_build_adapter_returns_hl7_adapter_and_rejects_wrong_type():
     config = AdapterConfig(id="hl7", type="hl7", config={"host": "h", "port": 2575})
     assert isinstance(build_adapter(config), Hl7Adapter)
@@ -288,6 +302,8 @@ def test_unknown_tool_is_an_adapter_error():
         (lambda r: b"HTTP/1.1 200 OK\r\n\r\n" + b"\x1c\x0d", "not an MLLP frame"),
         (lambda r: frame("this is not hl7"), "start with an MSH"),
         (lambda r: frame("MSH"), "could not be parsed"),
+        (lambda r: frame("MSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\r").replace(b"MSH", b"MSH\xff", 1),
+         "not valid UTF-8"),
         (lambda r: None, "closed the connection"),
         (lambda r: b"\x0bMSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\r", "closed the connection"),
     ],

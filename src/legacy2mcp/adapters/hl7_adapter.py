@@ -311,7 +311,14 @@ class Hl7Adapter(BaseAdapter):
             max_bytes=self.settings.max_response_bytes,
             use_tls=self.settings.tls,
         )
-        parsed = _parse(body.decode("utf-8", errors="replace"))
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            # Replacing bytes would hand the model altered patient data.
+            raise AdapterError(
+                "The HL7 reply is not valid UTF-8; other character sets (MSH-18) are not supported."
+            ) from exc
+        parsed = _parse(text)
         result = _summarize(parsed, self.settings.max_segments)
         self._check_answers(result, control_id, parsed)
         return result

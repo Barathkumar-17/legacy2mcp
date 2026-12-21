@@ -285,8 +285,8 @@ _REGISTRIES = {"commands", "registered_groups"}  # click's dict of sub-commands,
 _DICT_EDITS = {"pop", "popitem", "update", "setdefault", "clear", "__setitem__", "__delitem__"}
 _LIST_EDITS = {"append", "extend", "insert", "remove", "pop", "clear", "__setitem__", "__delitem__"}
 # builtins that only read what they are given
-_READS = {"sorted", "len", "list", "set", "tuple", "dict", "iter", "enumerate", "any", "all", "print",
-          "str", "repr", "min", "max", "bool", "isinstance"}
+_READS = {"sorted", "len", "list", "set", "frozenset", "tuple", "dict", "iter", "reversed", "enumerate", "zip",
+          "map", "filter", "any", "all", "print", "pprint", "str", "repr", "min", "max", "bool", "isinstance"}
 
 
 def _group_aliases(tree: ast.Module, groups: set[str]) -> dict[str, str]:
@@ -324,13 +324,15 @@ def _enclosing(node: ast.AST, up: dict[int, ast.AST], kind: type | tuple[type, .
 def _only_reads(call: ast.Call) -> bool:
     """`sorted(x)`, `", ".join(x)`, `click.echo(x)`, `get_close_matches(n, x)` and the like."""
     name = dotted(call.func) or ""
-    return name in _READS or name.rpartition(".")[2] in {"join", "echo", "secho", "get_close_matches"}
+    return name in _READS or name.rpartition(".")[2] in {
+        "join", "echo", "secho", "print", "pprint", "get_close_matches", "copy", "deepcopy",
+        "debug", "info", "warning", "error", "exception", "log"}
 
 
 def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str]) -> bool:
     """Whether this file changes a group's sub-commands by hand anywhere: stores
     into, deletes from or `pop`s/`update`s a `.commands` dict (through any
-    name), gives a group a new one, touches typer's `.registered_groups` beyond
+    name), gives a known group any new one or anything a new dict, touches typer's `.registered_groups` beyond
     a size check, or keeps a known group's dict under another name or hands it
     to a function. Any group's children may then be named other than declared.
     Reads (`sorted(cli.commands)`, `.get(...)`, a loop, `", ".join(...)`),
@@ -346,8 +348,9 @@ def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: s
             continue
         own = isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}
         owner = _enclosing(node, up, ast.ClassDef)
-        if own and (owner is None or not owner.bases):
-            continue  # a plain class's own registry, not a group's
+        if own and owner is not None and not any(
+                (dotted(base) or "").endswith(("Group", "MultiCommand", "CommandCollection")) for base in owner.bases):
+            continue  # another kind of class's own registry, not a group's
         known = own or (isinstance(node.value, ast.Name) and node.value.id in groups)
         typer = node.attr == "registered_groups"
         holder = up.get(id(node))
@@ -355,7 +358,7 @@ def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: s
             method = _enclosing(node, up, (ast.FunctionDef, ast.AsyncFunctionDef))
             if own and isinstance(node.ctx, ast.Store) and method is not None and method.name == "__init__":
                 continue  # a group class setting up its own (`commands or OrderedDict()`)
-            if (typer or isinstance(node.ctx, ast.Del) or isinstance(holder, ast.AugAssign)
+            if (typer or known or isinstance(node.ctx, ast.Del) or isinstance(holder, ast.AugAssign)
                     or (isinstance(holder, (ast.Assign, ast.AnnAssign)) and _dict_value(holder.value))):
                 return True
             continue
@@ -968,6 +971,14 @@ class PythonAnalyzer:
                     and (node.args or any(k.arg in {"name", None} for k in node.keywords))):
                 typers[node.func.value.id] = unknown
         aliases = _group_aliases(tree, set(parents) | set(typers))
+        built_names: dict[str, object] = {}  # `version = click.Command("version", ...)` -> "version"
+        for node in top:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                    and isinstance(node.value, ast.Call)
+                    and imports.qualify(dotted(node.value.func) or "").startswith("click.")):
+                given = node.value.args[0] if node.value.args else next(
+                    (k.value for k in node.value.keywords if k.arg == "name"), None)
+                built_names[node.targets[0].id] = _str_const(given) or unknown
         # 3. Groups attached by a call: add_command isn't followed, add_typer is.
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
@@ -982,8 +993,13 @@ class PythonAnalyzer:
                 if given is None and any(k.arg is None for k in node.keywords):
                     name = unknown
                 elif name is None:  # its own name: as declared here, an import's is often its variable's
-                    known = ((declared.get(cmd.id) or ([_possible_names(cmd.id)] if cmd.id in imports.map else [unknown]))
-                             if isinstance(cmd, ast.Name) else [unknown])
+                    if isinstance(cmd, ast.Name):
+                        known = declared.get(cmd.id) or (
+                            [_possible_names(cmd.id)] if cmd.id in imports.map else [built_names.get(cmd.id, unknown)])
+                    elif isinstance(cmd, ast.Attribute):  # `module.deploy`: likely named after itself
+                        known = [_possible_names(cmd.attr)]
+                    else:
+                        known = [unknown]
                     name = unknown if unknown in known else set().union(*({n} if isinstance(n, str) else n
                                                                            for n in known))
                 if receiver := dotted(node.func.value):
@@ -1019,7 +1035,8 @@ class PythonAnalyzer:
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
         built = sum(1 for node in top if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call)
-                    and imports.qualify(dotted(node.value.func) or "").split(".")[-1] in {"Group", "CommandCollection"})
+                    and imports.qualify(dotted(node.value.func) or "") in {
+                        "click.Group", "click.core.Group", "click.CommandCollection", "click.core.CommandCollection"})
         ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + built > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.

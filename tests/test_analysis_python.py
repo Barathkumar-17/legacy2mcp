@@ -1644,6 +1644,21 @@ _ONE_ROOT_FALLBACKS = {
         for cmd in load_plugins():
             db.add_command(cmd)
     """,
+    "commands_copied_edited_and_put_back": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        cmds = dict(db.commands)
+        cmds["tables"] = cmds.pop("schema")
+        db.commands = cmds
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -1689,7 +1704,9 @@ def test_cli_group_that_may_change_unseen_stays_unprefixed(case):
 def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
     result = _analyze("cli.py", """
         import difflib
+        import logging
         from collections import OrderedDict
+        from pprint import pprint
 
         import click
         import typer
@@ -1697,6 +1714,10 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
         class Shell:
             def __init__(self):
                 self.commands = {}
+
+        class Registry(object):
+            def add(self, name, fn):
+                self.commands[name] = fn
 
             def register(self, name, fn):
                 self.commands[name] = fn
@@ -1737,6 +1758,8 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
 
         def names():
             click.echo(", ".join(cli.commands))
+            logging.getLogger(__name__).debug("%s", cli.commands)
+            pprint(list(reversed(cli.commands)))
             cli.commands["apps"].params.append(click.Option(["--v"]))
             return sorted(cli.commands), len(apps.commands), cli.commands.copy()
 
@@ -1750,8 +1773,38 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
 
         if not app.registered_commands:
             pass
+
+        import tasks
+
+        version = click.Command("version")
+        cli.add_command(version)
+        cli.add_command(tasks.deploy)
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli apps ls", "cli tools ping"]
+
+
+def test_another_librarys_group_is_not_a_second_root():
+    result = _analyze("cli.py", """
+        import click
+        from rich.console import Group
+
+        BANNER = Group()
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+
+        main = cli
+    """)
+    assert [e.name for e in result.entry_points] == ["cli apps ls"]
 
 
 def test_a_wrapped_group_falls_back_without_its_siblings():

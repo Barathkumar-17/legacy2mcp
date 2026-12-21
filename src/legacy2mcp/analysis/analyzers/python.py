@@ -334,8 +334,7 @@ _GROUP_CLASSES = {"click.Group", "click.core.Group", "click.MultiCommand", "clic
 
 
 _ROOT_MODULES = {"click", "cloup", "asyncclick", "rich_click"}  # `@cloup.group()` makes a program too
-_CLICK_FAMILY = ("click.", "cloup.", "click_default_group.", "click_didyoumean.", "typer.", "flask.",
-                 "rich_click.", "asyncclick.")
+_CLICK_FAMILY = ("click.", "click_", "cloup.", "typer.", "flask.", "rich_click.", "asyncclick.")  # click_aliases, ...
 
 
 def _group_class_name(qualified: str) -> bool:
@@ -349,7 +348,8 @@ def _group_class_name(qualified: str) -> bool:
 def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[str]]:
     """Classes defined here that are click groups (built on a click-family group
     class, maybe through other classes here), and those that may be: also any
-    built on an unseen class from the click family or named like a group.
+    built on an unseen class from the click family or named like a group, and
+    the mixins those are made from.
     `object`, `threading.Thread`, `pydantic.BaseModel` and the like are neither."""
     classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
     groups: set[str] = set()
@@ -365,6 +365,11 @@ def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[s
             if (is_group and name not in groups) or (may_be and name not in maybe):
                 groups |= {name} if is_group else set()
                 maybe |= {name} if may_be else set()
+                grew = True
+        for name in list(maybe):  # a mixin of a group class here is part of one
+            mixins = {dotted(base) for base in classes[name].bases} & set(classes)
+            if mixins - maybe:
+                maybe |= mixins
                 grew = True
     return groups, maybe
 
@@ -958,7 +963,8 @@ class PythonAnalyzer:
 
         def is_click(dec: ast.AST) -> bool:
             raw = dotted(dec.func if isinstance(dec, ast.Call) else dec) or ""
-            return raw in click_decorators or imports.qualify(raw).startswith("click.")
+            return raw in click_decorators or imports.qualify(raw).startswith(
+                (*(m + "." for m in _ROOT_MODULES), "click_option_group."))  # options and context, never a rename
 
         # 1. Groups from decorators, and module-level typer apps.
         for node in ast.walk(tree):
@@ -1087,12 +1093,12 @@ class PythonAnalyzer:
                 or _renaming_group_class(tree, maybe_group_classes)):  # any group's children may differ
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        elsewhere = sum(1 for node in top if isinstance(node, (ast.Assign, ast.AnnAssign))  # `ns.main = click.Group()`
-                        and not isinstance(node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
-                        and isinstance(node.value, ast.Call)
-                        and (_group_class_name(imports.qualify(dotted(node.value.func) or ""))
-                             or dotted(node.value.func) in group_classes))
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + elsewhere > 1)
+        # group objects made anywhere else (`ns.main = click.Group()`, one in a function) may be programs too
+        made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call)
+                   and (_group_class_name(imports.qualify(dotted(node.func) or "")) or dotted(node.func) in group_classes
+                        or imports.qualify(dotted(node.func) or "") in {"typer.Typer", "typer.main.Typer"}))
+        named = sum(1 for var in roots if var in typers or var not in declared)  # those `made` already counted as roots
+        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made - named > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

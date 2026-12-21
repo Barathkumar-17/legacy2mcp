@@ -1739,6 +1739,43 @@ _ONE_ROOT_FALLBACKS = {
 
         attach(ns.main, db, "tool")
     """,
+    "root_attached_to_a_group_made_in_a_function": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def attach(parent, child, name):
+            parent.add_command(child, name)
+
+        def main():
+            root = click.Group("main")
+            attach(root, db, "tool")
+            root()
+    """,
+    "root_attached_next_to_a_click_extension_root": """
+        import click
+        from click_help_colors import HelpColorsGroup
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def attach(parent, child, name):
+            parent.add_command(child, name)
+
+        ROOT = HelpColorsGroup("main", help_headers_color="yellow")
+        attach(ROOT, db, "tool")
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -1866,8 +1903,9 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
 def test_group_object_root_and_a_group_class_editing_its_dict():
     result = _analyze("cli.py", """
         import click
+        from click_help_colors import HelpColorsGroup
 
-        cli = click.Group()
+        cli = HelpColorsGroup("cli")
 
         @cli.group("apps")
         def apps():
@@ -2007,6 +2045,59 @@ def test_a_wrapped_group_falls_back_without_its_siblings():
             pass
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli lst", "cli users add"]
+
+
+def test_mixin_whose_group_method_renames_falls_back():
+    result = _analyze("cli.py", """
+        import click
+
+        class StripPrefix(object):
+            def group(self, *args, **kwargs):
+                def decorator(f):
+                    kwargs.setdefault("name", f.__name__.removeprefix("grp_"))
+                    return super(StripPrefix, self).group(*args, **kwargs)(f)
+                return decorator
+
+        class Group(StripPrefix, click.Group):
+            pass
+
+        @click.group(cls=Group)
+        def cli():
+            pass
+
+        @cli.group("grp_apps")
+        def grp_apps():
+            pass
+
+        @grp_apps.command()
+        def ls():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli ls"]
+
+
+def test_cloup_and_optgroup_decorators_keep_a_group_named_from_its_function():
+    result = _analyze("cli.py", """
+        import click
+        import cloup
+        from click_option_group import optgroup
+
+        @cloup.group()
+        def cli():
+            pass
+
+        @cli.group()
+        @cloup.pass_context
+        @optgroup.group("Conn")
+        @optgroup.option("--url")
+        def apps(ctx, url):
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli apps ls"]
 
 
 def test_mixin_that_renames_children_falls_back():

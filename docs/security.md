@@ -320,7 +320,10 @@ what comes back. Everything it handles is protected health information (PHI).
    where the message is built, after the schema check, and a parameter's
    `pattern` must match the whole value.
 3. **The endpoint is the one in config.** Each call opens one connection to
-   `host:port`, sends one message, reads one reply and closes. Time
+   `host:port`, sends one message, reads one reply and closes. The reply must
+   carry an MSA segment accepting the query (`AA` or `CA`) with this query's
+   control id in MSA-2, so a reply without one, or to another message, is
+   refused rather than returned. Time
    (`timeout_seconds`) and reply size (`max_response_bytes`) are bounded, and
    segments returned are capped by `max_segments`. MLLP is plaintext: set
    `tls: true` when the endpoint supports it, or keep the link on a trusted
@@ -328,7 +331,9 @@ what comes back. Everything it handles is protected health information (PHI).
 4. **Audit log.** The server logs each call's tool, identity, time and outcome.
    By default (`redact_audit_arguments: true`) the argument *names* are logged and
    the *values* are replaced with `[redacted]`: patient identifiers in a query,
-   and the whole message given to `parse_message`. A schema-validation failure is
+   and the whole message given to `parse_message`. Only `limit` is logged as-is;
+   an argument the tool does not declare is redacted too, since the call is logged
+   before the schema check rejects it. A schema-validation failure is
    logged without the message text, which would quote the value. Error messages
    never contain message content. With `redact_audit_arguments: false` the
    values are logged as-is, like any other adapter.
@@ -339,7 +344,10 @@ what comes back. Everything it handles is protected health information (PHI).
    tested against a fake endpoint only, not a real HL7 system. Replies must be
    valid UTF-8: anything else fails with an error rather than being returned with
    altered text, so an endpoint using another character set in MSH-18 is not
-   supported. The TLS option does not support client certificates.
+   supported. Query messages go out as UTF-8 with MSH-18 left empty, which a
+   receiver may read as ASCII: give a parameter a `pattern` such as
+   `[A-Za-z0-9 -]+` when the endpoint expects plain ASCII. The TLS option does
+   not support client certificates.
 
 ## GraphQL adapter
 

@@ -1097,8 +1097,9 @@ field, segment or message. The adapter only sends the query message types QBP an
 QRY: an ADT, ORM or any other type is rejected when the config loads. v1 has no
 write tool, so `allow_write_operations` is accepted but turns nothing on.
 
-An acknowledgement code of `AE`, `AR`, `CE` or `CR`, a query status of `AE` or
-`AR`, a reply to a different message, a reply that is not MLLP, a timeout and a
+An acknowledgement code of `AE`, `AR`, `CE` or `CR`, a reply with no MSA segment
+or with any MSA-1 code other than `AA` or `CA`, a query status of `AE` or `AR`, a
+reply to a different message, a reply that is not MLLP, a timeout and a
 connection failure all raise an error that names the problem and the endpoint but
 never quotes the message. `NF` (no data found) is an empty result, not an error.
 
@@ -1114,7 +1115,7 @@ never quotes the message. `NF` (no data found) is an empty result, not an error.
 | `adapters[].config.max_response_bytes` | `1048576` | largest reply (and largest message `parse_message` accepts) |
 | `adapters[].config.max_segments` | `500` | segments returned per message; the rest are counted and `truncated` is set |
 | `adapters[].config.enable_parse_tool` | `true` | offer `parse_message` |
-| `adapters[].config.redact_audit_arguments` | `true` | log argument names but not values for these tools |
+| `adapters[].config.redact_audit_arguments` | `true` | log argument names but not values for these tools (`limit` is the one value kept) |
 | `adapters[].config.sending_application` / `sending_facility` | `LEGACY2MCP` | MSH-3 / MSH-4 |
 | `adapters[].config.receiving_application` / `receiving_facility` | empty | MSH-5 / MSH-6 |
 | `adapters[].config.processing_id` | `P` | MSH-11: `P`, `T` or `D` |

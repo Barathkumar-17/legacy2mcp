@@ -302,9 +302,10 @@ class Legacy2McpApp:
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]
-        # Tools that handle sensitive values name the arguments to keep out of the log.
-        redact = tuple(tool_def.metadata.get("audit_redact_arguments", ()))
-        started_at = self.audit.log_call_start(name, arguments, identity=identity, redact=redact)
+        # A tool that handles sensitive values names the only arguments whose
+        # values may be logged; every other value is redacted, undeclared ones too.
+        loggable = tool_def.metadata.get("audit_log_arguments")
+        started_at = self.audit.log_call_start(name, arguments, identity=identity, loggable=loggable)
 
         try:
             validate_arguments(arguments, tool_def.input_schema, name)
@@ -316,7 +317,7 @@ class Legacy2McpApp:
         except ValidationError as exc:
             # A schema message quotes the offending value, so a redacting tool
             # logs only that validation failed.
-            logged = "Arguments failed schema validation." if redact else str(exc)
+            logged = "Arguments failed schema validation." if loggable is not None else str(exc)
             self.audit.log_call_error(name, started_at, logged, identity=identity)
             raise ValueError(str(exc)) from exc
         except AdapterError as exc:

@@ -80,11 +80,8 @@ def test_discover_tools_are_closed_read_only_and_allowlisted():
     assert patient["required"] == ["patient_id"]
     assert patient["properties"]["limit"]["maximum"] == 5
     assert patient["properties"]["patient_id"]["maxLength"] == 64
-    assert tools["hl7_query_patient"].metadata["audit_redact_arguments"] == [
-        "patient_id",
-        "family_name",
-    ]
-    assert tools["hl7_parse_message"].metadata["audit_redact_arguments"] == ["message"]
+    assert tools["hl7_query_patient"].metadata["audit_log_arguments"] == ["limit"]
+    assert tools["hl7_parse_message"].metadata["audit_log_arguments"] == []
 
 
 def test_allow_write_operations_adds_no_tools():
@@ -100,7 +97,7 @@ def test_parse_tool_can_be_turned_off_and_redaction_too():
     )
     tools = adapter.discover_tools()
     assert [t.name for t in tools] == ["hl7_query_patient", "hl7_query_demographics"]
-    assert all(t.metadata["audit_redact_arguments"] == [] for t in tools)
+    assert all("audit_log_arguments" not in t.metadata for t in tools)
 
 
 @pytest.mark.parametrize(
@@ -282,6 +279,15 @@ def test_adapter_rechecks_pattern_length_and_required_itself():
     assert endpoint.requests == []
 
 
+@pytest.mark.parametrize("limit", [0, 6, True, "5|X", 2.5])
+def test_adapter_rechecks_limit_itself(limit):
+    with FakeMllpEndpoint(_answering()) as endpoint:
+        adapter = Hl7Adapter("hl7", _settings(endpoint))
+        with pytest.raises(AdapterError, match="'limit' must be"):
+            _call(adapter, "hl7_query_patient", {"patient_id": PATIENT, "limit": limit})
+    assert endpoint.requests == []
+
+
 def test_unknown_tool_is_an_adapter_error():
     adapter = Hl7Adapter("hl7", _settings())
     adapter.discover_tools()
@@ -299,6 +305,11 @@ def test_unknown_tool_is_an_adapter_error():
         (lambda r: rsp_k22(r, [(PATIENT, NAME)], ack="AR"), "acknowledgement code AR"),
         (lambda r: rsp_k22(r.replace("QPD|", "QPD|"), []).replace(b"|NF", b"|AE"), "query status AE"),
         (lambda r: frame("MSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\rMSA|AA|OTHER\r"), "control id"),
+        (lambda r: frame(f"MSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\rPID|1||{PATIENT}\r"), "no MSA"),
+        (lambda r: frame(f"MSH|^~\\&|E|H|L|L|2026||ACK|1|P|2.5\rMSA||{field(r, 'MSH', 10)}\r"),
+         "no valid acknowledgement code"),
+        (lambda r: frame(f"MSH|^~\\&|E|H|L|L|2026||ACK|1|P|2.5\rMSA|ZZ|{field(r, 'MSH', 10)}\r"),
+         "no valid acknowledgement code"),
         (lambda r: b"HTTP/1.1 200 OK\r\n\r\n" + b"\x1c\x0d", "not an MLLP frame"),
         (lambda r: frame("this is not hl7"), "start with an MSH"),
         (lambda r: frame("MSH"), "could not be parsed"),
@@ -334,7 +345,7 @@ def test_silent_endpoint_times_out():
     with FakeMllpEndpoint(hang) as endpoint:
         adapter = Hl7Adapter("hl7", _settings(endpoint, timeout_seconds=0.3))
         try:
-            with pytest.raises(AdapterError, match="did not answer in time|Could not exchange"):
+            with pytest.raises(AdapterError, match="did not answer in time"):
                 _call(adapter, "hl7_query_patient", {"patient_id": PATIENT})
         finally:
             release.set()
@@ -450,6 +461,17 @@ def test_failures_are_audited_without_echoing_values(tmp_path):
     assert "acknowledgement code AR" in events[1]["error"]
     assert events[3]["error"] == "Arguments failed schema validation."
     assert "bad value" not in audit.read_text() and PATIENT not in audit.read_text()
+
+
+def test_undeclared_arguments_are_redacted_too(tmp_path):
+    with FakeMllpEndpoint(_answering()) as endpoint:
+        app, audit = _app(tmp_path, endpoint)
+        with pytest.raises(ValueError):  # not in the schema
+            asyncio.run(app._dispatch("hl7_query_patient",
+                                      {"patient_id": PATIENT, "patient_name": "DOE"}))
+    assert _events(audit)[0]["arguments"] == {
+        "patient_id": "[redacted]", "patient_name": "[redacted]"}
+    assert "DOE" not in audit.read_text()
 
 
 def test_redaction_can_be_turned_off(tmp_path):

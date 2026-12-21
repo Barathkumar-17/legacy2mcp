@@ -15,11 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   only parameter values, one per field, and a value with an HL7 separator or
   control character is refused. ADT, ORM and every other message type are rejected
   at config load, so v1 sends nothing that changes data. Replies are bounded
-  (time, bytes, segments) and an `AE`/`AR`/`CE`/`CR` acknowledgement, a `AE`/`AR`
-  query status or a reply to another message raises an `AdapterError` that never
-  quotes message content. Tools treat their arguments as PHI: the audit log keeps
-  argument names but not values (`redact_audit_arguments`, on by default), through
-  a new `audit_redact_arguments` tool-metadata hook any adapter can use. The `hl7`
+  (time, bytes, segments), and a reply that rejects the query (`AE`/`AR`/`CE`/`CR`
+  acknowledgement, `AE`/`AR` query status), has no valid MSA or answers another
+  message raises an `AdapterError` that never quotes message content. Tools treat
+  their arguments as PHI: the audit log keeps argument names but not values, apart
+  from `limit` (`redact_audit_arguments`, on by default), through a new
+  `audit_log_arguments` tool-metadata hook any adapter can use: it names the only
+  values that may be logged, so an undeclared argument is redacted too. The `hl7`
   parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
   fake MLLP endpoint only.
 

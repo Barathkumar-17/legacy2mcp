@@ -18,8 +18,9 @@ tool to enable in v1.
 
 Everything that passes through is treated as PHI: error messages never quote a
 value or message content, and the tools ask the server to keep their argument
-values out of the audit log (`metadata["audit_redact_arguments"]`, on by
-default, `redact_audit_arguments: false` to turn it off).
+values out of the audit log (`metadata["audit_log_arguments"]` names the
+only values that may be logged, which is just `limit`; on by default,
+`redact_audit_arguments: false` to turn it off).
 
 MLLP is a plain TCP framing (0x0B, message, 0x1C, 0x0D), so it is done here
 with sockets. The `hl7` package is only used to parse, and is imported lazily
@@ -48,9 +49,10 @@ from legacy2mcp.config import (
 MLLP_START = b"\x0b"
 MLLP_END = b"\x1c\x0d"
 
-# An acknowledgement code, or a query status, that means the other side did not
-# answer the query.
+# MSA-1 codes: the two that accept a message, and the four that do not.
+_ACCEPTED_ACK_CODES = frozenset({"AA", "CA"})
 _REJECTED_ACK_CODES = frozenset({"AE", "AR", "CE", "CR"})
+# QAK-2 statuses that mean the other side could not run the query.
 _REJECTED_QUERY_STATUS = frozenset({"AE", "AR"})
 
 _LIMIT_ARGUMENT = "limit"
@@ -96,7 +98,10 @@ def mllp_exchange(
                 if remaining <= 0:
                     raise AdapterError(f"The HL7 endpoint {where} did not answer in time.")
                 sock.settimeout(remaining)
-                chunk = sock.recv(65536)
+                try:
+                    chunk = sock.recv(65536)
+                except TimeoutError as exc:
+                    raise AdapterError(f"The HL7 endpoint {where} did not answer in time.") from exc
                 if not chunk:
                     raise AdapterError(
                         f"The HL7 endpoint {where} closed the connection before a complete reply."
@@ -202,8 +207,10 @@ class Hl7Adapter(BaseAdapter):
     def _parse_tool_name(self) -> str:
         return f"{self.adapter_id}_parse_message"
 
-    def _redacted(self, names: list[str]) -> list[str]:
-        return names if self.settings.redact_audit_arguments else []
+    def _audit_policy(self, loggable: list[str]) -> dict[str, list[str]]:
+        """Ask the server to log only these argument values and redact every
+        other one, undeclared arguments included; nothing when redaction is off."""
+        return {"audit_log_arguments": loggable} if self.settings.redact_audit_arguments else {}
 
     def discover_tools(self) -> list[ToolDefinition]:
         tools = [self._query_tool(query) for query in self.settings.queries]
@@ -251,7 +258,7 @@ class Hl7Adapter(BaseAdapter):
                 "adapter_type": self.adapter_type,
                 "side_effect": "read",
                 "hl7_message_type": f"{query.message_type}^{query.trigger_event}",
-                "audit_redact_arguments": self._redacted([p.name for p in query.params]),
+                **self._audit_policy([_LIMIT_ARGUMENT]),
             },
         )
 
@@ -279,7 +286,7 @@ class Hl7Adapter(BaseAdapter):
             metadata={
                 "adapter_type": self.adapter_type,
                 "side_effect": "read",
-                "audit_redact_arguments": self._redacted(["message"]),
+                **self._audit_policy([]),
             },
         )
 
@@ -301,6 +308,9 @@ class Hl7Adapter(BaseAdapter):
     async def _run_query(self, query: Hl7QuerySettings, arguments: dict[str, Any]) -> dict[str, Any]:
         control_id = uuid.uuid4().hex[:20]
         limit = arguments.get(_LIMIT_ARGUMENT, query.max_rows)
+        # Checked again for the same reason as the parameters: it goes into the message.
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= query.max_rows:
+            raise AdapterError(f"'limit' must be a whole number from 1 to {query.max_rows}.")
         message = self._build_query(query, arguments, control_id, limit)
         body = await asyncio.to_thread(
             mllp_exchange,
@@ -319,21 +329,26 @@ class Hl7Adapter(BaseAdapter):
                 "The HL7 reply is not valid UTF-8; other character sets (MSH-18) are not supported."
             ) from exc
         parsed = _parse(text)
-        result = _summarize(parsed, self.settings.max_segments)
-        self._check_answers(result, control_id, parsed)
-        return result
+        self._check_answers(parsed, control_id)
+        return _summarize(parsed, self.settings.max_segments)
 
-    def _check_answers(self, result: dict[str, Any], control_id: str, parsed: Any) -> None:
-        """Refuse a rejection, and a reply to some other message."""
-        code = result["acknowledgement_code"]
+    @staticmethod
+    def _check_answers(parsed: Any, control_id: str) -> None:
+        """Refuse a rejection, and a reply that cannot be matched to this query.
+        RSP, DSR and ACK replies all carry an MSA, so one without it is refused."""
+        ack = _first_segment(parsed, "MSA")
+        if ack is None:
+            raise AdapterError("The HL7 reply has no MSA segment, so it cannot be matched to this query.")
+        code = _field(ack, 1)
         if code in _REJECTED_ACK_CODES:
             raise AdapterError(f"The HL7 endpoint rejected the query (acknowledgement code {code}).")
-        if result["query_status"] in _REJECTED_QUERY_STATUS:
-            raise AdapterError(
-                f"The HL7 endpoint could not run the query (query status {result['query_status']})."
-            )
-        ack = _first_segment(parsed, "MSA")
-        if ack is not None and _field(ack, 2) != control_id:
+        if code not in _ACCEPTED_ACK_CODES:
+            raise AdapterError("The HL7 reply has no valid acknowledgement code in MSA-1.")
+        qak = _first_segment(parsed, "QAK")
+        status = _field(qak, 2) if qak is not None else None
+        if status in _REJECTED_QUERY_STATUS:
+            raise AdapterError(f"The HL7 endpoint could not run the query (query status {status}).")
+        if _field(ack, 2) != control_id:
             raise AdapterError("The HL7 reply does not answer this query (control id mismatch).")
 
     # -- message building ---------------------------------------------------

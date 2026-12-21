@@ -15,10 +15,10 @@ bearer token the HTTP request carried (see http_auth.py). It is "unknown"
 when no role applies, which is every call when no `authorization` block
 is configured.
 
-A tool can ask for some of its argument values to be kept out of the log
-(`redact`): the call is still recorded, with the argument names, but each
-named value is replaced by a placeholder. The HL7 adapter uses this for
-patient identifiers and whole messages.
+A tool can name the only argument values that may be logged (`loggable`):
+the call is still recorded with every argument name, but each other value,
+including any argument the tool never declared, is replaced by a placeholder.
+The HL7 adapter uses this for patient identifiers and whole messages.
 """
 
 from __future__ import annotations
@@ -54,12 +54,12 @@ class AuditLogger:
         tool_name: str,
         arguments: dict[str, Any],
         identity: str = "unknown",
-        redact: Iterable[str] = (),
+        loggable: Iterable[str] | None = None,
     ) -> float:
         started_at = time.time()
-        hidden = set(redact)
-        if hidden:
-            arguments = {k: (REDACTED if k in hidden else v) for k, v in arguments.items()}
+        if loggable is not None:
+            shown = set(loggable)
+            arguments = {k: (v if k in shown else REDACTED) for k, v in arguments.items()}
         self._write(
             {
                 "event": "tool_call_start",

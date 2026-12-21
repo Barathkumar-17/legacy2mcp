@@ -1718,6 +1718,27 @@ _ONE_ROOT_FALLBACKS = {
 
         alias("schema")
     """,
+    "root_attached_next_to_a_group_on_an_attribute": """
+        import types
+
+        import click
+
+        ns = types.SimpleNamespace()
+        ns.main = click.Group("main")
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def attach(parent, child, name):
+            parent.add_command(child, name)
+
+        attach(ns.main, db, "tool")
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -1882,14 +1903,12 @@ def test_group_object_root_and_a_group_class_editing_its_dict():
     assert [e.name for e in edited.entry_points] == ["cli ls"]
 
 
-def test_another_librarys_group_is_not_a_second_root():
+def test_cloup_decorated_root_names_its_groups():
     result = _analyze("cli.py", """
         import click
-        from rich.console import Group
+        import cloup
 
-        BANNER = Group()
-
-        @click.group()
+        @cloup.group()
         def cli():
             pass
 
@@ -1900,10 +1919,65 @@ def test_another_librarys_group_is_not_a_second_root():
         @apps.command()
         def ls():
             pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli apps ls"]
+
+
+def test_another_librarys_group_is_not_a_second_root():
+    result = _analyze("cli.py", """
+        import cmd
+        import threading
+        from typing import NamedTuple
+
+        import click
+        from click_option_group import optgroup, OptionGroup
+        from rich.console import Group
+
+        BANNER = Group()
+        server = OptionGroup("Server")
+
+        class Shell(cmd.Cmd):
+            def preloop(self):
+                self.commands = {"q": self.do_quit}
+
+        class Worker(threading.Thread):
+            def run(self):
+                names = self.commands
+
+        class Job(NamedTuple):
+            argv: list
+
+            @property
+            def command(self):
+                return " ".join(self.argv)
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps():
+            pass
+
+        @apps.command()
+        @optgroup.group("Server")
+        @optgroup.option("--host")
+        def ls(host):
+            pass
+
+        @cli.group("db")
+        @optgroup.group("Conn")
+        @optgroup.option("--url")
+        def db(url):
+            pass
+
+        @db.command()
+        def up():
+            pass
 
         main = cli
     """)
-    assert [e.name for e in result.entry_points] == ["cli apps ls"]
+    assert sorted(e.name for e in result.entry_points) == ["cli apps ls", "cli db up"]
 
 
 def test_a_wrapped_group_falls_back_without_its_siblings():

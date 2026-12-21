@@ -333,17 +333,24 @@ _GROUP_CLASSES = {"click.Group", "click.core.Group", "click.MultiCommand", "clic
                   "click.CommandCollection", "click.core.CommandCollection", "typer.core.TyperGroup"}
 
 
+_ROOT_MODULES = {"click", "cloup", "asyncclick", "rich_click"}  # `@cloup.group()` makes a program too
+_CLICK_FAMILY = ("click.", "cloup.", "click_default_group.", "click_didyoumean.", "typer.", "flask.",
+                 "rich_click.", "asyncclick.")
+
+
 def _group_class_name(qualified: str) -> bool:
-    """`click.Group`, `cloup.Group`, `DefaultGroup`, `FlaskGroup`, ...: not rich's or asyncio's."""
+    """A group class from the click family: `click.Group`, `cloup.Group`,
+    `click_default_group.DefaultGroup`, `flask.cli.FlaskGroup`, ... (not an `OptionGroup`)."""
     return qualified in _GROUP_CLASSES or (
-        qualified.endswith(("Group", "CommandCollection"))
-        and not qualified.startswith(("rich.", "asyncio.", "anyio.", "trio.", "taskgroup.")))
+        qualified.startswith(_CLICK_FAMILY) and qualified.endswith(("Group", "MultiCommand", "CommandCollection"))
+        and not qualified.endswith("OptionGroup"))
 
 
 def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[str]]:
-    """Classes defined here that are click groups (built on one of `_GROUP_CLASSES`,
-    maybe through other classes here), and those that may be: also any built
-    on a class this file can't see. Classes with no bases or only `object` are neither."""
+    """Classes defined here that are click groups (built on a click-family group
+    class, maybe through other classes here), and those that may be: also any
+    built on an unseen class from the click family or named like a group.
+    `object`, `threading.Thread`, `pydantic.BaseModel` and the like are neither."""
     classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
     groups: set[str] = set()
     maybe: set[str] = set()
@@ -353,7 +360,8 @@ def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[s
         for name, node in classes.items():
             bases = [dotted(base) or "" for base in node.bases]
             is_group = any(_group_class_name(imports.qualify(b)) or b in groups for b in bases)
-            may_be = is_group or any(b in maybe or (b not in classes and b != "object") for b in bases)
+            may_be = is_group or any(b in maybe or (b not in classes and (
+                imports.qualify(b).startswith(_CLICK_FAMILY) or b.endswith("Group"))) for b in bases)
             if (is_group and name not in groups) or (may_be and name not in maybe):
                 groups |= {name} if is_group else set()
                 maybe |= {name} if may_be else set()
@@ -449,15 +457,17 @@ def _passes_names_through(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return calls > 0 and (len(params) == 2 or bool(args.vararg and args.kwarg))
 
 
-def _renaming_group_class(tree: ast.Module) -> bool:
+def _renaming_group_class(tree: ast.Module, maybe_group_classes: set[str]) -> bool:
     """Whether a class here defines `add_command` other than to pass the name
-    on (a mixin counts), or, built on another class (a click Group, say),
-    overrides `command` or `group`: its groups may register children under
-    other names."""
+    on (a mixin counts), or, being or maybe being a group class, overrides the
+    `command` or `group` method: its groups may register children under other
+    names. A `command` property of a plain class is something else."""
     return any(isinstance(node, ast.ClassDef) and any(
         isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef))
         and ((func.name == "add_command" and not _passes_names_through(func))
-             or (func.name in {"command", "group"} and node.bases))
+             or (func.name in {"command", "group"} and node.name in maybe_group_classes
+                 and not any(dotted(dec) in {"property", "cached_property", "functools.cached_property"}
+                             for dec in func.decorator_list)))
         for func in node.body) for node in ast.walk(tree))
 
 
@@ -966,14 +976,14 @@ class PythonAnalyzer:
                             kwargs = call and any(k.arg is None for k in call.keywords)
                             name = unknown if kwargs else _possible_names(node.name)
                         declared.setdefault(node.name, []).append(name)
-                        if kind == "command" and receiver and imports.qualify(receiver) not in {"click", "typer"}:
+                        if kind == "command" and receiver and imports.qualify(receiver) not in {*_ROOT_MODULES, "typer"}:
                             claim(receiver, id(dec), name)
-                    if kind != "group":
-                        continue
+                    if kind != "group" or imports.qualify(receiver).startswith("click_option_group"):
+                        continue  # `@optgroup.group("Server")` groups options, not commands
                     if id(node) not in top_ids and (top_bound[node.name] or "*" in ambiguous):
                         ambiguous.add(node.name)  # a group in a function or class may shadow a module-level name
-                    if (imports.qualify(receiver) == "click" if receiver
-                            else imports.qualify(raw).startswith("click.")):
+                    if (imports.qualify(receiver) in _ROOT_MODULES if receiver
+                            else imports.qualify(raw).startswith(tuple(m + "." for m in _ROOT_MODULES))):
                         parents.setdefault(node.name, []).append((None, None))
                         continue
                     if not receiver:  # a project helper named `group`: its parent isn't known
@@ -1074,10 +1084,15 @@ class PythonAnalyzer:
                 if any(owner != var and other in {name, unknown} for owner, other in claims.get(parent, [])):
                     ambiguous.add(var)
         if (_registry_edited_by_hand(tree, up, set(parents) | set(aliases), maybe_group_classes)
-                or _renaming_group_class(tree)):  # any group's children may differ
+                or _renaming_group_class(tree, maybe_group_classes)):  # any group's children may differ
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) > 1)
+        elsewhere = sum(1 for node in top if isinstance(node, (ast.Assign, ast.AnnAssign))  # `ns.main = click.Group()`
+                        and not isinstance(node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
+                        and isinstance(node.value, ast.Call)
+                        and (_group_class_name(imports.qualify(dotted(node.value.func) or ""))
+                             or dotted(node.value.func) in group_classes))
+        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + elsewhere > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

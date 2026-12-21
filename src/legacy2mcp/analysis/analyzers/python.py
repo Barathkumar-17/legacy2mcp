@@ -234,8 +234,8 @@ def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[i
     - kept in a list, tuple, set or dict, or looped over (`for g in (db,):
       cli.add_command(g)`), where the name isn't a function's local;
     - renamed through typer's `.info.name`;
-    - for a top group, when the file has more than one (`click.Group(...)` counts),
-      used as any other value.
+    - for a top group, when the file has more than one (a `click.Group(...)`
+      object counts), used as any other value.
     Calling a group or reading its attributes is fine."""
     locals_of: dict[int, set[str]] = {}
 
@@ -329,16 +329,42 @@ def _only_reads(call: ast.Call) -> bool:
         "debug", "info", "warning", "error", "exception", "log"}
 
 
-def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str]) -> bool:
+_GROUP_CLASSES = {"click.Group", "click.core.Group", "click.MultiCommand", "click.core.MultiCommand",
+                  "click.CommandCollection", "click.core.CommandCollection", "typer.core.TyperGroup"}
+
+
+def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[str]]:
+    """Classes defined here that are click groups (built on one of `_GROUP_CLASSES`,
+    maybe through other classes here), and those that may be: also any built
+    on a class this file can't see. Classes with no bases or only `object` are neither."""
+    classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    groups: set[str] = set()
+    maybe: set[str] = set()
+    grew = True
+    while grew:
+        grew = False
+        for name, node in classes.items():
+            bases = [dotted(base) or "" for base in node.bases]
+            is_group = any(imports.qualify(b) in _GROUP_CLASSES or b in groups for b in bases)
+            may_be = is_group or any(b in maybe or (b not in classes and b != "object") for b in bases)
+            if (is_group and name not in groups) or (may_be and name not in maybe):
+                groups |= {name} if is_group else set()
+                maybe |= {name} if may_be else set()
+                grew = True
+    return groups, maybe
+
+
+def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str],
+                             maybe_group_classes: set[str]) -> bool:
     """Whether this file changes a group's sub-commands by hand anywhere: stores
     into, deletes from or `pop`s/`update`s a `.commands` dict (through any
     name), gives a known group any new one or anything a new dict, touches typer's `.registered_groups` beyond
     a size check, or keeps a known group's dict under another name or hands it
     to a function. Any group's children may then be named other than declared.
     Reads (`sorted(cli.commands)`, `.get(...)`, a loop, `", ".join(...)`),
-    `cli.commands["x"].hidden = True`, other objects' `.commands` lists, a
-    plain class's own `self.commands`, and a group class filling its own in
-    `__init__` are fine."""
+    `cli.commands["x"].hidden = True`, other objects' `.commands` lists, the
+    own `self.commands` of a class that can't be a group, and a group class
+    filling its own in `__init__` are fine."""
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and dotted(node.func) in {"setattr", "delattr"} and len(node.args) > 1
                 and isinstance(node.args[0], ast.Name) and node.args[0].id in groups
@@ -348,9 +374,8 @@ def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: s
             continue
         own = isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}
         owner = _enclosing(node, up, ast.ClassDef)
-        if own and owner is not None and not any(
-                (dotted(base) or "").endswith(("Group", "MultiCommand", "CommandCollection")) for base in owner.bases):
-            continue  # another kind of class's own registry, not a group's
+        if own and owner is not None and owner.name not in maybe_group_classes:
+            continue  # a plain class's own registry, not a group's
         known = own or (isinstance(node.value, ast.Name) and node.value.id in groups)
         typer = node.attr == "registered_groups"
         holder = up.get(id(node))
@@ -907,6 +932,7 @@ class PythonAnalyzer:
 
         up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         declared: dict[str, list[object]] = {}  # decorated function -> names it may register under
+        group_classes, maybe_group_classes = _class_kinds(tree, imports)
 
         def literal(node: ast.AST | None) -> object:
             if node is None or (isinstance(node, ast.Constant) and node.value is None):
@@ -964,6 +990,13 @@ class PythonAnalyzer:
                   and isinstance(node.value, ast.Call)
                   and imports.qualify(dotted(node.value.func) or "") in {"typer.Typer", "typer.main.Typer"}):
                 typers[target.id] = literal(next((k.value for k in node.value.keywords if k.arg == "name"), None))
+            elif (id(node) in top_ids and isinstance(node, (ast.Assign, ast.AnnAssign))
+                  and isinstance(target := node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
+                  and (isinstance(node, ast.AnnAssign) or len(node.targets) == 1)
+                  and isinstance(node.value, ast.Call)
+                  and (imports.qualify(dotted(node.value.func) or "") in _GROUP_CLASSES
+                       or dotted(node.value.func) in group_classes)):
+                parents.setdefault(target.id, []).append((None, None))  # `cli = click.Group()`: a program of its own
         # 2. typer < 0.14 also took a name from sub.callback(...); read before add_typer below.
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "callback"
@@ -1031,13 +1064,11 @@ class PythonAnalyzer:
                 parent, name = links[0]
                 if any(owner != var and other in {name, unknown} for owner, other in claims.get(parent, [])):
                     ambiguous.add(var)
-        if _registry_edited_by_hand(tree, up, set(parents) | set(aliases)) or _renaming_group_class(tree):  # any group's children may differ
+        if (_registry_edited_by_hand(tree, up, set(parents) | set(aliases), maybe_group_classes)
+                or _renaming_group_class(tree)):  # any group's children may differ
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        built = sum(1 for node in top if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call)
-                    and imports.qualify(dotted(node.value.func) or "") in {
-                        "click.Group", "click.core.Group", "click.CommandCollection", "click.core.CommandCollection"})
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + built > 1)
+        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

@@ -1659,6 +1659,26 @@ _ONE_ROOT_FALLBACKS = {
         cmds["tables"] = cmds.pop("schema")
         db.commands = cmds
     """,
+    "root_attached_next_to_a_group_subclass_object": """
+        import click
+
+        class Ordered(click.Group):
+            pass
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def attach(parent, child, name):
+            parent.add_command(child, name)
+
+        main = Ordered("main")
+        attach(main, db, "tool")
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -1781,6 +1801,46 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
         cli.add_command(tasks.deploy)
     """)
     assert sorted(e.name for e in result.entry_points) == ["cli apps ls", "cli tools ping"]
+
+
+def test_group_object_root_and_a_group_class_editing_its_dict():
+    result = _analyze("cli.py", """
+        import click
+
+        cli = click.Group()
+
+        @cli.group("apps")
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli apps ls"]
+    edited = _analyze("cli.py", """
+        import click
+
+        class Base(click.Group):
+            pass
+
+        class Cli(Base):
+            def rename(self, old, new):
+                self.commands[new] = self.commands.pop(old)
+
+        @click.group(cls=Cli)
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+    """)
+    assert [e.name for e in edited.entry_points] == ["cli ls"]
 
 
 def test_another_librarys_group_is_not_a_second_root():

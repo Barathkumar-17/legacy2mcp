@@ -1591,6 +1591,59 @@ _ONE_ROOT_FALLBACKS = {
         for info in app.registered_groups:
             info.name = info.name.upper()
     """,
+    "edited_through_an_attribute_of_a_plain_class": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        class App:
+            def __init__(self):
+                self.cli = db
+
+            def rename(self, old, new):
+                self.cli.commands[new] = self.cli.commands.pop(old)
+
+        App().rename("schema", "tables")
+    """,
+    "root_attached_through_a_helper": """
+        import click
+
+        main = click.Group("main")
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def register(parent, *subs):
+            for sub in subs:
+                parent.add_command(sub)
+
+        register(main, db)
+    """,
+    "add_command_of_a_loop_variable": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        for cmd in load_plugins():
+            db.add_command(cmd)
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -1635,6 +1688,9 @@ def test_cli_group_that_may_change_unseen_stays_unprefixed(case):
 
 def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
     result = _analyze("cli.py", """
+        import difflib
+        from collections import OrderedDict
+
         import click
         import typer
 
@@ -1646,8 +1702,16 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
                 self.commands[name] = fn
 
         class OrderedGroup(click.Group):
+            def __init__(self, name=None, commands=None, **attrs):
+                super().__init__(name, commands, **attrs)
+                self.commands = commands or OrderedDict()
+
             def list_commands(self, ctx):
                 return list(self.commands)
+
+            def resolve_command(self, ctx, args):
+                matches = difflib.get_close_matches(args[0], self.commands)
+                return super().resolve_command(ctx, matches[:1] or args)
 
             def add_command(self, cmd, name=None):
                 cmd.help = (cmd.help or "").strip()
@@ -1665,10 +1729,15 @@ def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
         def ls():
             pass
 
-        def run(args):
+        def run(args, cfg, opts):
             args.commands = args.commands or []
+            cfg.commands.append("x")
+            for key, value in opts.items():
+                setattr(cfg, key, value)
 
         def names():
+            click.echo(", ".join(cli.commands))
+            cli.commands["apps"].params.append(click.Option(["--v"]))
             return sorted(cli.commands), len(apps.commands), cli.commands.copy()
 
         app = typer.Typer()

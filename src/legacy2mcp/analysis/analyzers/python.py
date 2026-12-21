@@ -227,14 +227,15 @@ def _local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> s
 
 
 def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[int], groups: set[str],
-                        roots: set[str]) -> set[str]:
+                        roots: set[str], many_roots: bool) -> set[str]:
     """Groups that may be attached under a name not read here:
     - passed as `commands=`/`sources=`/`typer_instance=`, merged by a
       CommandCollection, or turned into a click command by typer's `get_command`;
     - kept in a list, tuple, set or dict, or looped over (`for g in (db,):
       cli.add_command(g)`), where the name isn't a function's local;
     - renamed through typer's `.info.name`;
-    - for a top group, when the file has more than one, used as any other value.
+    - for a top group, when the file has more than one (`click.Group(...)` counts),
+      used as any other value.
     Calling a group or reading its attributes is fine."""
     locals_of: dict[int, set[str]] = {}
 
@@ -274,15 +275,15 @@ def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[i
             outer = up.get(id(direct))
             renamed = isinstance(direct.ctx, ast.Store) or (isinstance(outer, ast.Attribute)
                                                             and isinstance(outer.ctx, ast.Store))
-        if attached or merged or renamed or (node.id in roots and len(roots) > 1 and not called_or_read):
+        if attached or merged or renamed or (node.id in roots and many_roots and not called_or_read):
             found.add(node.id)
     return found
 
 
 _REGISTRIES = {"commands", "registered_groups"}  # click's dict of sub-commands, typer's list of sub-apps
-# calls that change such a dict or list in place
-_EDITS = {"pop", "popitem", "update", "setdefault", "clear", "__setitem__", "__delitem__",
-          "append", "extend", "insert", "remove"}
+# calls that change click's dict, or typer's list, in place
+_DICT_EDITS = {"pop", "popitem", "update", "setdefault", "clear", "__setitem__", "__delitem__"}
+_LIST_EDITS = {"append", "extend", "insert", "remove", "pop", "clear", "__setitem__", "__delitem__"}
 # builtins that only read what they are given
 _READS = {"sorted", "len", "list", "set", "tuple", "dict", "iter", "enumerate", "any", "all", "print",
           "str", "repr", "min", "max", "bool", "isinstance"}
@@ -313,61 +314,69 @@ def _dict_value(node: ast.AST) -> bool:
         isinstance(node, ast.Call) and (dotted(node.func) or "").lower().endswith("dict"))
 
 
-def _plain_class_attribute(node: ast.Attribute, up: dict[int, ast.AST]) -> bool:
-    """`self.commands` in a class with no bases: some other object's registry."""
-    root = node.value
-    while isinstance(root, (ast.Attribute, ast.Subscript, ast.Call)):
-        root = root.func if isinstance(root, ast.Call) else root.value
-    if not (isinstance(root, ast.Name) and root.id in {"self", "cls"}):
-        return False
+def _enclosing(node: ast.AST, up: dict[int, ast.AST], kind: type | tuple[type, ...]) -> ast.AST | None:
     owner = up.get(id(node))
-    while owner is not None and not isinstance(owner, ast.ClassDef):
+    while owner is not None and not isinstance(owner, kind):
         owner = up.get(id(owner))
-    return owner is not None and not owner.bases
+    return owner
 
 
-def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST]) -> bool:
-    """Whether this file changes a group's sub-commands by hand anywhere:
-    stores into or deletes from `.commands` (or typer's `.registered_groups`),
-    changes it in place, gives it a new dict, renames a sub-app's info, keeps
-    the dict under another name or hands it to a function. Any group's
-    children may then be named other than declared. Reads (`sorted(cli.commands)`,
-    `cli.commands.get(...)`, a loop) and `cli.commands["x"].hidden = True` are fine."""
+def _only_reads(call: ast.Call) -> bool:
+    """`sorted(x)`, `", ".join(x)`, `click.echo(x)`, `get_close_matches(n, x)` and the like."""
+    name = dotted(call.func) or ""
+    return name in _READS or name.rpartition(".")[2] in {"join", "echo", "secho", "get_close_matches"}
+
+
+def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str]) -> bool:
+    """Whether this file changes a group's sub-commands by hand anywhere: stores
+    into, deletes from or `pop`s/`update`s a `.commands` dict (through any
+    name), gives a group a new one, touches typer's `.registered_groups` beyond
+    a size check, or keeps a known group's dict under another name or hands it
+    to a function. Any group's children may then be named other than declared.
+    Reads (`sorted(cli.commands)`, `.get(...)`, a loop, `", ".join(...)`),
+    `cli.commands["x"].hidden = True`, other objects' `.commands` lists, a
+    plain class's own `self.commands`, and a group class filling its own in
+    `__init__` are fine."""
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and dotted(node.func) in {"setattr", "delattr"} and len(node.args) > 1
+                and isinstance(node.args[0], ast.Name) and node.args[0].id in groups
                 and _str_const(node.args[1]) in {None, *_REGISTRIES}):
             return True
-        if not (isinstance(node, ast.Attribute) and node.attr in _REGISTRIES) or _plain_class_attribute(node, up):
+        if not (isinstance(node, ast.Attribute) and node.attr in _REGISTRIES):
             continue
+        own = isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}
+        owner = _enclosing(node, up, ast.ClassDef)
+        if own and (owner is None or not owner.bases):
+            continue  # a plain class's own registry, not a group's
+        known = own or (isinstance(node.value, ast.Name) and node.value.id in groups)
+        typer = node.attr == "registered_groups"
         holder = up.get(id(node))
         if not isinstance(node.ctx, ast.Load):  # the whole registry replaced or deleted
-            if (node.attr == "registered_groups" or isinstance(node.ctx, ast.Del) or isinstance(holder, ast.AugAssign)
+            method = _enclosing(node, up, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if own and isinstance(node.ctx, ast.Store) and method is not None and method.name == "__init__":
+                continue  # a group class setting up its own (`commands or OrderedDict()`)
+            if (typer or isinstance(node.ctx, ast.Del) or isinstance(holder, ast.AugAssign)
                     or (isinstance(holder, (ast.Assign, ast.AnnAssign)) and _dict_value(holder.value))):
                 return True
             continue
-        top: ast.AST = node
-        while True:  # climb `cli.commands["a"].commands.get("b")` to the end of the expression
-            parent = up.get(id(top))
-            if isinstance(parent, (ast.Subscript, ast.Attribute)) and parent.value is top:
-                if not isinstance(parent.ctx, ast.Load):
-                    if isinstance(parent, ast.Subscript) or parent.attr in {"name", "typer_instance", *_REGISTRIES}:
-                        return True
-                    break  # `.hidden = True` changes no name
-                top = parent
-            elif isinstance(parent, ast.Call) and parent.func is top:
-                if isinstance(top, ast.Attribute) and top.attr in _EDITS:
-                    return True
-                top = parent
-            else:
-                break
-        parent = up.get(id(top))
-        if node.attr == "registered_groups" and not (
-                isinstance(parent, (ast.Compare, ast.UnaryOp))
-                or (isinstance(parent, ast.Call) and dotted(parent.func) in {"len", "bool"})
-                or (isinstance(parent, (ast.If, ast.While, ast.IfExp)) and parent.test is top)):
+        if isinstance(holder, ast.Subscript) and holder.value is node:
+            outer = up.get(id(holder))  # also `app.registered_groups[0].name = "x"`
+            if not isinstance(holder.ctx, ast.Load) or (
+                    isinstance(outer, ast.Attribute) and outer.attr in {"name", "typer_instance"}
+                    and not isinstance(outer.ctx, ast.Load)):
+                return True
+        elif isinstance(holder, ast.Attribute) and holder.value is node:
+            call = up.get(id(holder))
+            if (isinstance(call, ast.Call) and call.func is holder
+                    and holder.attr in (_LIST_EDITS if typer else _DICT_EDITS)):
+                return True
+        if typer and not (isinstance(holder, (ast.Compare, ast.UnaryOp))
+                          or (isinstance(holder, ast.Call) and dotted(holder.func) in {"len", "bool"})
+                          or (isinstance(holder, (ast.If, ast.While, ast.IfExp)) and holder.test is node)):
             return True  # typer's sub-app infos: anything but a size check may rename one
-        if top is node and (isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.keyword, ast.withitem))
-                            or (isinstance(parent, ast.Call) and dotted(parent.func) not in _READS)):
+        if known and not typer and (
+                (isinstance(holder, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.withitem, ast.keyword)))
+                or (isinstance(holder, ast.Call) and node in holder.args and not _only_reads(holder))):
             return True  # the dict itself kept or handed on, to be changed elsewhere
     return False
 
@@ -972,8 +981,9 @@ class PythonAnalyzer:
                 name = literal(given)
                 if given is None and any(k.arg is None for k in node.keywords):
                     name = unknown
-                elif name is None:  # added under its own name: declared here, else often the variable's
-                    known = declared.get(cmd.id, [_possible_names(cmd.id)]) if isinstance(cmd, ast.Name) else [unknown]
+                elif name is None:  # its own name: as declared here, an import's is often its variable's
+                    known = ((declared.get(cmd.id) or ([_possible_names(cmd.id)] if cmd.id in imports.map else [unknown]))
+                             if isinstance(cmd, ast.Name) else [unknown])
                     name = unknown if unknown in known else set().union(*({n} if isinstance(n, str) else n
                                                                            for n in known))
                 if receiver := dotted(node.func.value):
@@ -1005,10 +1015,12 @@ class PythonAnalyzer:
                 parent, name = links[0]
                 if any(owner != var and other in {name, unknown} for owner, other in claims.get(parent, [])):
                     ambiguous.add(var)
-        if _registry_edited_by_hand(tree, up) or _renaming_group_class(tree):  # any group's children may differ
+        if _registry_edited_by_hand(tree, up, set(parents) | set(aliases)) or _renaming_group_class(tree):  # any group's children may differ
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots)
+        built = sum(1 for node in top if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call)
+                    and imports.qualify(dotted(node.value.func) or "").split(".")[-1] in {"Group", "CommandCollection"})
+        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + built > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

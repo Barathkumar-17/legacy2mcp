@@ -37,9 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   commands keep today's `cli <name>`: a name from a variable or
   `**kwargs`, a module-level name bound more than once, a group attached
   by hand (`add_command`, a loop, `commands=[...]`), a group that another
-  command or group on the same parent may replace (same name, a
-  `.commands` dict edited by hand, or a group class in the file that
-  renames what it adds), or a name that click or typer versions
+  command or group on the same parent may replace by having the same name,
+  any group in a file that edits `.commands` by hand or defines a group
+  class that may rename what it adds, or a name that click or typer versions
   spell differently (a function ending in `_cmd` or `_group`). Only one
   file is read for now: a group that another file re-attaches or renames
   keeps the name it has in its own file. Flow ids for grouped commands

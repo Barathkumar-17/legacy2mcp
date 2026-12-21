@@ -1507,6 +1507,90 @@ _ONE_ROOT_FALLBACKS = {
         def reset():
             pass
     """,
+    "commands_replaced_through_parameter": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def kebab(group):
+            group.commands = {k.replace("_", "-"): v for k, v in group.commands.items()}
+
+        kebab(db)
+    """,
+    "commands_edited_through_module_level_loop": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        for sub in list(db.commands.values()):
+            sub.commands["tables"] = sub.commands.pop("show", None)
+    """,
+    "dict_handed_to_a_helper": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def dashify(commands):
+            for key in list(commands):
+                commands[key.replace("_", "-")] = commands.pop(key)
+
+        dashify(db.commands)
+    """,
+    "chained_registry_edit": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        db.commands["schema"].commands["rows"] = db.commands["schema"].commands.pop("show")
+    """,
+    "group_looked_up_into_a_variable": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        grp = db.get_command(None, "schema")
+        grp.commands["rows"] = grp.commands.pop("show")
+    """,
+    "typer_sub_app_info_renamed_in_a_loop": """
+
+        import typer
+
+        app = typer.Typer()
+        tools = typer.Typer()
+        app.add_typer(tools, name="tools")
+        for info in app.registered_groups:
+            info.name = info.name.upper()
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -1630,6 +1714,62 @@ def test_a_wrapped_group_falls_back_without_its_siblings():
     assert sorted(e.name for e in result.entry_points) == ["cli lst", "cli users add"]
 
 
+def test_mixin_that_renames_children_falls_back():
+    result = _analyze("cli.py", """
+        import click
+
+        class Dashes:
+            def add_command(self, cmd, name=None):
+                super().add_command(cmd, (name or cmd.name).replace("_", "-"))
+
+        class Mixed(Dashes, click.Group):
+            pass
+
+        @click.group(cls=Mixed)
+        def cli():
+            pass
+
+        @cli.group("user_admin")
+        def user_admin():
+            pass
+
+        @user_admin.command()
+        def ls():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli ls"]
+
+
+def test_group_class_whose_subgroups_rename_children_falls_back():
+    result = _analyze("cli.py", """
+        import click
+
+        class Kebab(click.Group):
+            def add_command(self, cmd, name=None):
+                super().add_command(cmd, (name or cmd.name).replace("_", "-"))
+
+        class Root(click.Group):
+            group_class = Kebab
+
+        @click.group(cls=Root)
+        def cli():
+            pass
+
+        @cli.group("hosting")
+        def hosting():
+            pass
+
+        @hosting.group("web_apps")
+        def web_apps():
+            pass
+
+        @web_apps.command()
+        def show():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli show"]
+
+
 def test_typer_app_turned_into_a_click_command_falls_back():
     result = _analyze("cli.py", """
         import click
@@ -1658,6 +1798,12 @@ def test_typer_app_turned_into_a_click_command_falls_back():
         def add_command(self, cmd, name=None):
             super().add_command(cmd, name)
             self.commands[cmd.name.upper()] = self.commands.pop(cmd.name)
+    """,
+    """
+        def add_command(self, cmd, name=None):
+            if name is None:
+                return super().add_command(cmd, cmd.name.replace("_", "-"))
+            super().add_command(cmd, name)
     """,
 ])
 def test_group_class_in_the_same_file_that_renames_children_falls_back(body):

@@ -279,10 +279,13 @@ def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[i
     return found
 
 
-_COMMAND_DICTS = {"commands", "registered_groups", "registered_commands"}
-# click's dict and typer's lists of sub-commands: calls that change them in place
+_REGISTRIES = {"commands", "registered_groups"}  # click's dict of sub-commands, typer's list of sub-apps
+# calls that change such a dict or list in place
 _EDITS = {"pop", "popitem", "update", "setdefault", "clear", "__setitem__", "__delitem__",
           "append", "extend", "insert", "remove"}
+# builtins that only read what they are given
+_READS = {"sorted", "len", "list", "set", "tuple", "dict", "iter", "enumerate", "any", "all", "print",
+          "str", "repr", "min", "max", "bool", "isinstance"}
 
 
 def _group_aliases(tree: ast.Module, groups: set[str]) -> dict[str, str]:
@@ -300,93 +303,118 @@ def _group_aliases(tree: ast.Module, groups: set[str]) -> dict[str, str]:
     return aliases
 
 
-def _changes_in_place(node: ast.Attribute, up: dict[int, ast.AST]) -> bool:
-    """`x.commands[k] = ...`, `del x.commands[k]`, `x.commands.pop(k)` and the like."""
-    holder = up.get(id(node))
-    if isinstance(holder, ast.Subscript) and holder.value is node:
-        outer = up.get(id(holder))  # also `app.registered_groups[0].name = "x"`
-        return not isinstance(holder.ctx, ast.Load) or (isinstance(outer, ast.Attribute)
-                                                        and not isinstance(outer.ctx, ast.Load))
-    call = up.get(id(holder))
-    return (isinstance(holder, ast.Attribute) and holder.attr in _EDITS
-            and isinstance(call, ast.Call) and call.func is holder)
+def _dict_value(node: ast.AST) -> bool:
+    """A dict literal or comprehension, or a `dict()`/`OrderedDict()`-like call, maybe behind `or`."""
+    if isinstance(node, ast.BoolOp):
+        return any(_dict_value(value) for value in node.values)
+    if isinstance(node, ast.IfExp):
+        return _dict_value(node.body) or _dict_value(node.orelse)
+    return isinstance(node, (ast.Dict, ast.DictComp)) or (
+        isinstance(node, ast.Call) and (dotted(node.func) or "").lower().endswith("dict"))
 
 
-def _edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str], aliases: dict[str, str],
-                    module_names: set[str]) -> set[str]:
-    """Groups whose sub-commands (click `.commands`, typer `.registered_groups`/
-    `.registered_commands`) are changed by hand, replaced or kept under another
-    name: `cli.commands["x"] = cli.commands.pop("apps")` renames a child unseen.
-    A change through a function's parameter or local (`def rename(group):
-    group.commands[...] = ...`) may hit any group, so then all are returned;
-    `self.commands` and module-level non-groups are other objects."""
-    found: set[str] = set()
+def _plain_class_attribute(node: ast.Attribute, up: dict[int, ast.AST]) -> bool:
+    """`self.commands` in a class with no bases: some other object's registry."""
+    root = node.value
+    while isinstance(root, (ast.Attribute, ast.Subscript, ast.Call)):
+        root = root.func if isinstance(root, ast.Call) else root.value
+    if not (isinstance(root, ast.Name) and root.id in {"self", "cls"}):
+        return False
+    owner = up.get(id(node))
+    while owner is not None and not isinstance(owner, ast.ClassDef):
+        owner = up.get(id(owner))
+    return owner is not None and not owner.bases
+
+
+def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST]) -> bool:
+    """Whether this file changes a group's sub-commands by hand anywhere:
+    stores into or deletes from `.commands` (or typer's `.registered_groups`),
+    changes it in place, gives it a new dict, renames a sub-app's info, keeps
+    the dict under another name or hands it to a function. Any group's
+    children may then be named other than declared. Reads (`sorted(cli.commands)`,
+    `cli.commands.get(...)`, a loop) and `cli.commands["x"].hidden = True` are fine."""
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and dotted(node.func) in {"getattr", "setattr", "delattr", "vars"}
-                and node.args and isinstance(node.args[0], ast.Name)
-                and _str_const(node.args[1] if len(node.args) > 1 else None) in {None, *_COMMAND_DICTS}):
-            name = node.args[0].id
-            found.add(aliases.get(name, name))
-        if not (isinstance(node, ast.Attribute) and node.attr in _COMMAND_DICTS and isinstance(node.value, ast.Name)):
+        if (isinstance(node, ast.Call) and dotted(node.func) in {"setattr", "delattr"} and len(node.args) > 1
+                and _str_const(node.args[1]) in {None, *_REGISTRIES}):
+            return True
+        if not (isinstance(node, ast.Attribute) and node.attr in _REGISTRIES) or _plain_class_attribute(node, up):
             continue
-        receiver = node.value.id
-        group = aliases.get(receiver, receiver)
         holder = up.get(id(node))
-        if group in groups:
-            kept = isinstance(holder, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and holder.value is node
-            if not isinstance(node.ctx, ast.Load) or kept or _changes_in_place(node, up):
-                found.add(group)
-        elif receiver not in module_names | {"self", "cls"} and _changes_in_place(node, up):
-            return set(groups)
-    return found & groups
+        if not isinstance(node.ctx, ast.Load):  # the whole registry replaced or deleted
+            if (node.attr == "registered_groups" or isinstance(node.ctx, ast.Del) or isinstance(holder, ast.AugAssign)
+                    or (isinstance(holder, (ast.Assign, ast.AnnAssign)) and _dict_value(holder.value))):
+                return True
+            continue
+        top: ast.AST = node
+        while True:  # climb `cli.commands["a"].commands.get("b")` to the end of the expression
+            parent = up.get(id(top))
+            if isinstance(parent, (ast.Subscript, ast.Attribute)) and parent.value is top:
+                if not isinstance(parent.ctx, ast.Load):
+                    if isinstance(parent, ast.Subscript) or parent.attr in {"name", "typer_instance", *_REGISTRIES}:
+                        return True
+                    break  # `.hidden = True` changes no name
+                top = parent
+            elif isinstance(parent, ast.Call) and parent.func is top:
+                if isinstance(top, ast.Attribute) and top.attr in _EDITS:
+                    return True
+                top = parent
+            else:
+                break
+        parent = up.get(id(top))
+        if node.attr == "registered_groups" and not (
+                isinstance(parent, (ast.Compare, ast.UnaryOp))
+                or (isinstance(parent, ast.Call) and dotted(parent.func) in {"len", "bool"})
+                or (isinstance(parent, (ast.If, ast.While, ast.IfExp)) and parent.test is top)):
+            return True  # typer's sub-app infos: anything but a size check may rename one
+        if top is node and (isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.keyword, ast.withitem))
+                            or (isinstance(parent, ast.Call) and dotted(parent.func) not in _READS)):
+            return True  # the dict itself kept or handed on, to be changed elsewhere
+    return False
 
 
 def _passes_names_through(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """An `add_command(self, cmd, name=None)` override that hands `cmd` and
-    `name` to `super().add_command` untouched (it may still trim help text)."""
-    params = [arg.arg for arg in func.args.args[1:3]]
-    if len(params) != 2:
-        return False
-    passed = False
+    """An `add_command(self, cmd, name=None)` override whose every call to the
+    base `add_command` gets `cmd` and `name` untouched (it may still trim
+    help text); `*args, **kwargs` passed on as they came count too."""
+    args = func.args
+    params = [arg.arg for arg in args.args[1:3]]
+    calls = 0
     for node in ast.walk(func):
         if isinstance(node, ast.Name) and node.id in params and not isinstance(node.ctx, ast.Load):
             return False
-        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == params[0]
-                and node.attr == "name" and not isinstance(node.ctx, ast.Load)):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and params
+                and node.value.id == params[0] and node.attr == "name" and not isinstance(node.ctx, ast.Load)):
             return False
-        if isinstance(node, ast.Call) and dotted(node.func) == "super().add_command":
-            args = [a.id if isinstance(a, ast.Name) else None for a in node.args]
-            args += [k.value.id if isinstance(k.value, ast.Name) else None for k in node.keywords if k.arg == "name"]
-            passed = passed or args == params
-    return passed
+        if not (isinstance(node, ast.Call) and (dotted(node.func) or "").endswith(".add_command")):
+            continue
+        given = list(node.args)
+        if dotted(node.func) != "super().add_command":  # `click.Group.add_command(self, cmd, name)`
+            if not (given and isinstance(given[0], ast.Name) and given[0].id == "self"):
+                continue
+            given = given[1:]
+        names = [a.id if isinstance(a, ast.Name) else None for a in given]
+        names += [k.value.id if isinstance(k.value, ast.Name) else None for k in node.keywords if k.arg in {"cmd", "name"}]
+        forwarded = (args.vararg and args.kwarg and len(given) == 1 and isinstance(given[0], ast.Starred)
+                     and isinstance(given[0].value, ast.Name) and given[0].value.id == args.vararg.arg
+                     and [k.arg for k in node.keywords] == [None]
+                     and isinstance(node.keywords[0].value, ast.Name)
+                     and node.keywords[0].value.id == args.kwarg.arg)
+        if names != params and not forwarded:
+            return False
+        calls += 1
+    return calls > 0 and (len(params) == 2 or bool(args.vararg and args.kwarg))
 
 
-def _renaming_group_classes(tree: ast.Module, up: dict[int, ast.AST]) -> set[str]:
-    """Classes defined here that may register children under other names:
-    they override `command` or `group`, override `add_command` other than to
-    pass the name through, or change `self.commands`, or inherit from such a
-    class. Ordering (`list_commands`) or alias lookup (`get_command`) keeps the
-    real names, so it's fine."""
-    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
-    renaming = set()
-    for name, node in classes.items():
-        for child in ast.walk(node):
-            if ((isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                 and (child.name in {"command", "group"}
-                      or (child.name == "add_command" and not _passes_names_through(child))))
-                    or (isinstance(child, ast.Attribute) and child.attr in _COMMAND_DICTS
-                        and isinstance(child.value, ast.Name) and child.value.id == "self"
-                        and (not isinstance(child.ctx, ast.Load) or _changes_in_place(child, up)))):
-                renaming.add(name)
-                break
-    grew = True
-    while grew:
-        grew = False
-        for name, node in classes.items():
-            if name not in renaming and any(dotted(base) in renaming for base in node.bases):
-                renaming.add(name)
-                grew = True
-    return renaming
+def _renaming_group_class(tree: ast.Module) -> bool:
+    """Whether a class here defines `add_command` other than to pass the name
+    on (a mixin counts), or, built on another class (a click Group, say),
+    overrides `command` or `group`: its groups may register children under
+    other names."""
+    return any(isinstance(node, ast.ClassDef) and any(
+        isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and ((func.name == "add_command" and not _passes_names_through(func))
+             or (func.name in {"command", "group"} and node.bases))
+        for func in node.body) for node in ast.walk(tree))
 
 
 def _str_template(node: ast.AST | None) -> str | None:
@@ -839,9 +867,9 @@ class PythonAnalyzer:
         read here is left out and its commands keep `cli <name>`: a name from a
         variable or `**kwargs`, a module-level name bound more than once, a group
         attached by hand (`add_command`, a loop, `commands=[...]`), a group that
-        a same-named sibling, a hand-edited `.commands` dict or a renaming
-        `cls=` group class may replace, or a name that differs between
-        click/typer versions. Cross-file renames aren't seen
+        a same-named sibling may replace, a name that differs between
+        click/typer versions, or any group in a file that edits `.commands` by
+        hand or defines a group class that may rename what it adds. Cross-file renames aren't seen
         yet: a group that another file re-attaches or renames
         (`root.add_command(apps, "x")`) keeps the name declared here for now."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
@@ -866,8 +894,6 @@ class PythonAnalyzer:
                             and imports.qualify(dotted(node.value.func) or "").startswith("click.")}
 
         up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-        renaming_classes = _renaming_group_classes(tree, up)
-        renames_children: set[str] = set()  # groups made with such a `cls=`
         declared: dict[str, list[object]] = {}  # decorated function -> names it may register under
 
         def literal(node: ast.AST | None) -> object:
@@ -899,9 +925,6 @@ class PythonAnalyzer:
                             claim(receiver, id(dec), name)
                     if kind != "group":
                         continue
-                    cls = next((k.value for k in call.keywords if k.arg == "cls"), None) if call else None
-                    if cls is not None and dotted(cls) in renaming_classes:
-                        renames_children.add(node.name)
                     if id(node) not in top_ids and (top_bound[node.name] or "*" in ambiguous):
                         ambiguous.add(node.name)  # a group in a function or class may shadow a module-level name
                     if (imports.qualify(receiver) == "click" if receiver
@@ -982,8 +1005,8 @@ class PythonAnalyzer:
                 parent, name = links[0]
                 if any(owner != var and other in {name, unknown} for owner, other in claims.get(parent, [])):
                     ambiguous.add(var)
-        edited = renames_children | _edited_by_hand(tree, up, set(parents), aliases, set(top_bound))
-        ambiguous |= {var for var, links in parents.items() if any(parent in edited for parent, _ in links)}
+        if _registry_edited_by_hand(tree, up) or _renaming_group_class(tree):  # any group's children may differ
+            ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
         ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots)
 

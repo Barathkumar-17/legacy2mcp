@@ -14,6 +14,11 @@ dependencies and configuration surface this MVP doesn't need yet.
 bearer token the HTTP request carried (see http_auth.py). It is "unknown"
 when no role applies, which is every call when no `authorization` block
 is configured.
+
+A tool can name the only argument values that may be logged (`loggable`):
+the call is still recorded with every argument name, but each other value,
+including any argument the tool never declared, is replaced by a placeholder.
+The HL7 adapter uses this for patient identifiers and whole messages.
 """
 
 from __future__ import annotations
@@ -21,8 +26,11 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+REDACTED = "[redacted]"
 
 
 class AuditLogger:
@@ -41,8 +49,17 @@ class AuditLogger:
             with open(self.path, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
-    def log_call_start(self, tool_name: str, arguments: dict[str, Any], identity: str = "unknown") -> float:
+    def log_call_start(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+        identity: str = "unknown",
+        loggable: Iterable[str] | None = None,
+    ) -> float:
         started_at = time.time()
+        if loggable is not None:
+            shown = set(loggable)
+            arguments = {k: (v if k in shown else REDACTED) for k, v in arguments.items()}
         self._write(
             {
                 "event": "tool_call_start",

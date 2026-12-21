@@ -29,6 +29,7 @@ from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.edi_adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch_adapter import ElasticsearchAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
+from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
 from legacy2mcp.adapters.jms_adapter import JmsAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
 from legacy2mcp.adapters.redis_adapter import RedisAdapter
@@ -73,6 +74,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return CassandraAdapter(adapter_config.id, adapter_config.cassandra_settings())
     if adapter_config.type == "edi":
         return EdiAdapter(adapter_config.id, adapter_config.edi_settings())
+    if adapter_config.type == "hl7":
+        return Hl7Adapter(adapter_config.id, adapter_config.hl7_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 
@@ -299,7 +302,10 @@ class Legacy2McpApp:
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]
-        started_at = self.audit.log_call_start(name, arguments, identity=identity)
+        # A tool that handles sensitive values names the only arguments whose
+        # values may be logged; every other value is redacted, undeclared ones too.
+        loggable = tool_def.metadata.get("audit_log_arguments")
+        started_at = self.audit.log_call_start(name, arguments, identity=identity, loggable=loggable)
 
         try:
             validate_arguments(arguments, tool_def.input_schema, name)
@@ -309,7 +315,10 @@ class Legacy2McpApp:
             else:
                 result = await adapter.invoke(name, arguments)
         except ValidationError as exc:
-            self.audit.log_call_error(name, started_at, str(exc), identity=identity)
+            # A schema message quotes the offending value, so a redacting tool
+            # logs only that validation failed.
+            logged = "Arguments failed schema validation." if loggable is not None else str(exc)
+            self.audit.log_call_error(name, started_at, logged, identity=identity)
             raise ValueError(str(exc)) from exc
         except AdapterError as exc:
             self.audit.log_call_error(name, started_at, str(exc), identity=identity)

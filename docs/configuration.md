@@ -1047,6 +1047,95 @@ true. BAPI commit and rollback support is deferred until it can be validated
 against a live SAP system. Start from
 [`examples/sap-rfc/config.template.yaml`](../examples/sap-rfc/config.template.yaml).
 
+## Query an HL7 v2 (MLLP) endpoint
+
+```bash
+pip install "legacy2mcp[hl7]"   # adds the hl7 parser; MLLP itself is plain sockets
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: hl7
+    type: hl7
+    config:
+      host: hl7-gateway.example.internal
+      port: 2575
+      tls: false                     # MLLP is plaintext; true wraps it in TLS
+      timeout_seconds: 10
+      redact_audit_arguments: true   # the default: keep patient identifiers out of the audit log
+      queries:
+        - name: find_patient
+          message_type: QBP
+          trigger_event: Q22
+          query_name: "IHE PDQ Query"
+          max_rows: 20
+          params:
+            - name: patient_id
+              field: 3               # QPD-3
+              pattern: "[A-Z0-9-]+"
+```
+
+Every query you list becomes one `query_<name>` tool, and there is one
+`parse_message` tool. Nothing else is reachable:
+
+| Tool | What it does |
+|---|---|
+| `query_<name>` | Sends one QBP or QRY message built from the entry, and returns the reply as parsed segments. The model supplies only the declared parameter values and an optional `limit`. |
+| `parse_message` | Parses HL7 v2 text the caller already holds. No network call. Set `enable_parse_tool: false` to drop it. |
+
+A reply looks like `{"message_type", "message_control_id", "acknowledgement_code"
+(MSA-1), "query_status" (QAK-2), "segment_count", "truncated", "segments"}`. Each
+segment is `{"name": "PID", "fields": {"3": "123^^^MR", "5": "DOE^JANE"}}`, keyed
+by the standard HL7 field number (MSH-1 is the field separator). Empty fields are
+left out; repetitions, components and escape sequences are returned as they came.
+
+The model never sends message text. Parameter values go into one field each
+(`QPD-3` and up for QBP, `QRD-8` to `QRD-12` except `QRD-9` for QRY), and a value
+containing `| ^ ~ \ &` or a control character is refused, so it cannot add a
+field, segment or message. The adapter only sends the query message types QBP and
+QRY: an ADT, ORM or any other type is rejected when the config loads. v1 has no
+write tool, so `allow_write_operations` is accepted but turns nothing on.
+
+An acknowledgement code of `AE`, `AR`, `CE` or `CR`, a reply with no MSA segment
+or with any MSA-1 code other than `AA` or `CA`, a query status of `AE` or `AR`, a
+reply to a different message, a reply that is not MLLP, a timeout and a
+connection failure all raise an error that names the problem and the endpoint but
+never quotes the message. `NF` (no data found) is an empty result, not an error.
+
+**HL7 adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.host` | — | MLLP endpoint host name or IP address |
+| `adapters[].config.port` | — | MLLP endpoint port |
+| `adapters[].config.tls` | `false` | wrap the connection in TLS, verifying the certificate against the system trust store |
+| `adapters[].config.allow_write_operations` | `false` | accepted for consistency; v1 has no write tool |
+| `adapters[].config.timeout_seconds` | `10` | connect and reply time limit for one query |
+| `adapters[].config.max_response_bytes` | `1048576` | largest reply (and largest message `parse_message` accepts) |
+| `adapters[].config.max_segments` | `500` | segments returned per message; the rest are counted and `truncated` is set |
+| `adapters[].config.enable_parse_tool` | `true` | offer `parse_message` |
+| `adapters[].config.redact_audit_arguments` | `true` | log argument names but not values for these tools (`limit` is the one value kept) |
+| `adapters[].config.sending_application` / `sending_facility` | `LEGACY2MCP` | MSH-3 / MSH-4 |
+| `adapters[].config.receiving_application` / `receiving_facility` | empty | MSH-5 / MSH-6 |
+| `adapters[].config.processing_id` | `P` | MSH-11: `P`, `T` or `D` |
+| `adapters[].config.hl7_version` | `2.5` | MSH-12 |
+| `adapters[].config.queries[].name` | — | tool name suffix (letters, digits, `_`) |
+| `adapters[].config.queries[].message_type` | — | `QBP` or `QRY` |
+| `adapters[].config.queries[].trigger_event` | — | MSH-9.2, e.g. `Q22` |
+| `adapters[].config.queries[].message_structure` | unset | MSH-9.3, e.g. `QBP_Q21` |
+| `adapters[].config.queries[].query_name` | — | QPD-1 for QBP, QRD-9 for QRY |
+| `adapters[].config.queries[].max_rows` | `50` | ceiling for the tool's `limit` (RCP-2 / QRD-7) |
+| `adapters[].config.queries[].params[].name` | — | argument name (not `limit`) |
+| `adapters[].config.queries[].params[].field` | — | field number in QPD (3 or higher) or QRD (8 to 12, not 9) |
+| `adapters[].config.queries[].params[].required` | `true` | whether the argument is required |
+| `adapters[].config.queries[].params[].max_length` | `64` | longest accepted value |
+| `adapters[].config.queries[].params[].pattern` | unset | regular expression the whole value must match |
+
+MLLP has no login, so there is no credential to configure; who may connect is up
+to the network and, with `tls: true`, the endpoint's certificate. See
+[HL7 adapter](security.md#hl7-v2-mllp-adapter) for PHI and audit-log handling.
+
 ## Configuration reference
 
 | Key | Default | Meaning |
@@ -1060,7 +1149,7 @@ against a live SAP system. Start from
 | `adapters[].id` | — | prefix for this adapter's tool names |
 | `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `jms`, `graphql`, `sap_rfc`, `cassandra`, or `elasticsearch` |
 | `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ or IBM MQ), `graphql`, `sap_rfc`, `cassandra`, or `elasticsearch` |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `graphql`, `sap_rfc`, `cassandra`, `elasticsearch`, or `edi` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `graphql`, `sap_rfc`, `cassandra`, `elasticsearch`, `edi`, or `hl7` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 

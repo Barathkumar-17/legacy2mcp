@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Read-only HL7 v2 (MLLP) adapter**: `type: hl7` gives each allowlisted QBP or QRY
+  query under `queries:` a `query_<name>` tool that sends one query message to the
+  configured endpoint and returns the reply as parsed segments, plus a
+  `parse_message` tool for HL7 text the caller already holds. The model supplies
+  only parameter values, one per field, and a value with an HL7 separator or
+  control character is refused. ADT, ORM and every other message type are rejected
+  at config load, so v1 sends nothing that changes data. Replies are bounded
+  (time, bytes, segments) and an `AE`/`AR`/`CE`/`CR` acknowledgement, a `AE`/`AR`
+  query status or a reply to another message raises an `AdapterError` that never
+  quotes message content. Tools treat their arguments as PHI: the audit log keeps
+  argument names but not values (`redact_audit_arguments`, on by default), through
+  a new `audit_redact_arguments` tool-metadata hook any adapter can use. The `hl7`
+  parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
+  fake MLLP endpoint only.
+
 - **Kafka topics in the queue adapter** (#9): `broker: kafka` gives each listed
   topic a `peek_<topic>` and, with `allow_write_operations: true`, a
   `publish_<topic>` tool. Peek returns the newest `max_messages` messages

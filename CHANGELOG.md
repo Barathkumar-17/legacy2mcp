@@ -26,6 +26,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   callable rather than a route. Nothing in the scanned repo is executed and no
   Perl toolchain is needed.
 
+### Fixed
+- **`analyze` names click and typer commands with their group** (#184):
+  a command on `@cli.group("apps")` is now reported as `cli apps list`
+  instead of `cli list`, nested groups add every level
+  (`cli hosting apps list`), and typer sub-apps added with
+  `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
+  same. Commands on two groups usually no longer share a name or need a
+  `-2` flow id. Where the group's name can't be known for sure from the file, its
+  commands keep today's `cli <name>`: a name from a variable or
+  `**kwargs`, a module-level name bound more than once, a group attached
+  by hand (`add_command`, a loop, `commands=[...]`), a group that another
+  command or group on the same parent may replace (same name, a
+  `.commands` dict edited by hand, or a group class in the file that
+  renames what it adds), or a name that click or typer versions
+  spell differently (a function ending in `_cmd` or `_group`). Only one
+  file is read for now: a group that another file re-attaches or renames
+  keeps the name it has in its own file. Flow ids for grouped commands
+  change; re-export selections after re-running `analyze`.
+
 ## [0.10.0] - 2026-12-21
 
 ### Added
@@ -459,22 +478,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   selections after re-running `analyze`.
 
 ### Fixed
-- **`analyze` names click and typer commands with their group** (#184):
-  a command on `@cli.group("apps")` is now reported as `cli apps list`
-  instead of `cli list`, nested groups add every level
-  (`cli hosting apps list`), and typer sub-apps added with
-  `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
-  same. Commands on two groups usually no longer share a name or need a
-  `-2` flow id. Where the group's name can't be known for sure from the file, its
-  commands keep today's `cli <name>`: a name from a variable or
-  `**kwargs`, a module-level name bound more than once, a group attached
-  by hand (`add_command`, a loop, `commands=[...]`), a group that another
-  command or group on the same parent may replace (same name, or a
-  `.commands` dict edited by hand), or a name that click or typer versions
-  spell differently (a function ending in `_cmd` or `_group`). Only one
-  file is read for now: a group that another file re-attaches or renames
-  keeps the name it has in its own file. Flow ids for grouped commands
-  change; re-export selections after re-running `analyze`.
 - **`web.xml` from a scanned repository is parsed as untrusted input**: a
   document that declares entities (billion laughs, XXE) or isn't UTF-8 is
   skipped, and `defusedxml` (now in the `analyze` extra) parses the rest

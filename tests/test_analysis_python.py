@@ -1428,6 +1428,23 @@ _ONE_ROOT_FALLBACKS = {
 
         db.add_command(schema_cmd)
     """,
+    "add_command_of_a_command_declared_with_the_name": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        @click.command("schema")
+        def show_schema():
+            pass
+
+        db.add_command(show_schema)
+    """,
     "commands_dict_swap": """
         import click
 
@@ -1530,6 +1547,142 @@ def test_cli_group_that_may_change_unseen_stays_unprefixed(case):
     """)
     result = _analyze("cli.py", code)
     assert [e.name for e in result.entry_points if e.handler == "cli.py::show"] == ["cli show"]
+
+
+def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        class Shell:
+            def __init__(self):
+                self.commands = {}
+
+            def register(self, name, fn):
+                self.commands[name] = fn
+
+        class OrderedGroup(click.Group):
+            def list_commands(self, ctx):
+                return list(self.commands)
+
+            def add_command(self, cmd, name=None):
+                cmd.help = (cmd.help or "").strip()
+                super().add_command(cmd, name)
+
+        @click.group(cls=OrderedGroup)
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+
+        def run(args):
+            args.commands = args.commands or []
+
+        def names():
+            return sorted(cli.commands), len(apps.commands), cli.commands.copy()
+
+        app = typer.Typer()
+        sub = typer.Typer()
+        app.add_typer(sub, name="tools")
+
+        @sub.command()
+        def ping():
+            pass
+
+        if not app.registered_commands:
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli apps ls", "cli tools ping"]
+
+
+def test_a_wrapped_group_falls_back_without_its_siblings():
+    result = _analyze("cli.py", """
+        import click
+        from options import common_options
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group()
+        @common_options
+        def apps():
+            pass
+
+        @apps.command()
+        def lst():
+            pass
+
+        @cli.group()
+        def users():
+            pass
+
+        @users.command()
+        def add():
+            pass
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli lst", "cli users add"]
+
+
+def test_typer_app_turned_into_a_click_command_falls_back():
+    result = _analyze("cli.py", """
+        import click
+        import typer
+
+        app = typer.Typer()
+        sub = typer.Typer()
+        app.add_typer(sub, name="s")
+
+        @sub.command()
+        def run():
+            pass
+
+        cli = click.Group()
+        cli.add_command(typer.main.get_command(app), "x")
+    """)
+    assert [e.name for e in result.entry_points] == ["cli run"]
+
+
+@pytest.mark.parametrize("body", [
+    """
+        def add_command(self, cmd, name=None):
+            super().add_command(cmd, (name or cmd.name).replace("_", "-"))
+    """,
+    """
+        def add_command(self, cmd, name=None):
+            super().add_command(cmd, name)
+            self.commands[cmd.name.upper()] = self.commands.pop(cmd.name)
+    """,
+])
+def test_group_class_in_the_same_file_that_renames_children_falls_back(body):
+    code = textwrap.dedent("""
+        import click
+
+        class Base(click.Group):
+    """) + textwrap.indent(textwrap.dedent(body), "    ") + textwrap.dedent("""
+        class Renaming(Base):
+            pass
+
+        @click.group(cls=Renaming)
+        def cli():
+            pass
+
+        @cli.group("user_admin")
+        def user_admin():
+            pass
+
+        @user_admin.command()
+        def ls():
+            pass
+    """)
+    result = _analyze("cli.py", code)
+    assert [e.name for e in result.entry_points] == ["cli ls"]
 
 
 def test_annotated_typer_app_and_local_list_keep_their_path():

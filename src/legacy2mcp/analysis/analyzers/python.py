@@ -234,8 +234,9 @@ def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[i
     - kept in a list, tuple, set or dict, or looped over (`for g in (db,):
       cli.add_command(g)`), where the name isn't a function's local;
     - renamed through typer's `.info.name`;
-    - for a top group, when the file has more than one (a `click.Group(...)`
-      object counts), used as any other value.
+    - for a top group, when the file may have more than one program (a group
+      object made outside a class, `click.Group(...)` or `typer.Typer()`, counts
+      unless it is a module-level name already known), used as any other value.
     Calling a group or reading its attributes is fine."""
     locals_of: dict[int, set[str]] = {}
 
@@ -366,12 +367,14 @@ def _class_kinds(tree: ast.Module, imports: "_Imports") -> tuple[set[str], set[s
                 groups |= {name} if is_group else set()
                 maybe |= {name} if may_be else set()
                 grew = True
-        for name in list(maybe):  # a mixin of a group class here is part of one
-            mixins = {dotted(base) for base in classes[name].bases} & set(classes)
-            if mixins - maybe:
-                maybe |= mixins
-                grew = True
-    return groups, maybe
+    mixins: set[str] = set()  # classes here that a maybe-group is made from: part of one, without spreading
+    todo = list(maybe)
+    while todo:
+        for base in classes[todo.pop()].bases:
+            if (name := dotted(base)) in classes and name not in maybe | mixins:
+                mixins.add(name)
+                todo.append(name)
+    return groups, maybe | mixins
 
 
 def _registry_edited_by_hand(tree: ast.Module, up: dict[int, ast.AST], groups: set[str],
@@ -955,6 +958,7 @@ class PythonAnalyzer:
         up = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         declared: dict[str, list[object]] = {}  # decorated function -> names it may register under
         group_classes, maybe_group_classes = _class_kinds(tree, imports)
+        built_roots: set[str] = set()  # module-level `cli = click.Group()` and the like
 
         def literal(node: ast.AST | None) -> object:
             if node is None or (isinstance(node, ast.Constant) and node.value is None):
@@ -1020,6 +1024,7 @@ class PythonAnalyzer:
                   and (_group_class_name(imports.qualify(dotted(node.value.func) or ""))
                        or dotted(node.value.func) in group_classes)):
                 parents.setdefault(target.id, []).append((None, None))  # `cli = click.Group()`: a program of its own
+                built_roots.add(target.id)
         # 2. typer < 0.14 also took a name from sub.callback(...); read before add_typer below.
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "callback"
@@ -1094,10 +1099,13 @@ class PythonAnalyzer:
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
         # group objects made anywhere else (`ns.main = click.Group()`, one in a function) may be programs too
+        # group objects made outside module-level names (`ns.main = click.Group()`, one in a function) may be
+        # programs too; ones made in a class are a group class's own (dynamic) commands
         made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call)
                    and (_group_class_name(imports.qualify(dotted(node.func) or "")) or dotted(node.func) in group_classes
-                        or imports.qualify(dotted(node.func) or "") in {"typer.Typer", "typer.main.Typer"}))
-        named = sum(1 for var in roots if var in typers or var not in declared)  # those `made` already counted as roots
+                        or imports.qualify(dotted(node.func) or "") in {"typer.Typer", "typer.main.Typer"})
+                   and _enclosing(node, up, ast.ClassDef) is None)
+        named = len(set(typers) | built_roots)  # made at module level under a name: counted in `parents` already
         ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made - named > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.

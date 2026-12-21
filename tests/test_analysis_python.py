@@ -2100,6 +2100,58 @@ def test_cloup_and_optgroup_decorators_keep_a_group_named_from_its_function():
     assert [e.name for e in result.entry_points] == ["cli apps ls"]
 
 
+def test_typer_app_used_as_a_value_keeps_its_sub_apps_and_shared_mixins_stay_apart():
+    typer_file = _analyze("cli.py", """
+        import typer
+
+        app = typer.Typer()
+        users = typer.Typer()
+        items = typer.Typer()
+        app.add_typer(users, name="users")
+        app.add_typer(items, name="items")
+
+        @users.command()
+        def create():
+            pass
+
+        @items.command("list")
+        def list_items():
+            pass
+
+        main = app
+    """)
+    assert sorted(e.name for e in typer_file.entry_points) == ["cli items list", "cli users create"]
+    click_file = _analyze("cli.py", """
+        import click
+
+        class LogMixin:
+            pass
+
+        class MyGroup(LogMixin, click.Group):
+            def get_command(self, ctx, name):
+                return super().get_command(ctx, name) or click.Group(name)
+
+        class Job(LogMixin):
+            def command(self):
+                return ["ls"]
+
+        @click.group(cls=MyGroup)
+        def cli():
+            pass
+
+        @cli.group()
+        def apps():
+            pass
+
+        @apps.command("list")
+        def list_apps():
+            pass
+
+        main = cli
+    """)
+    assert [e.name for e in click_file.entry_points] == ["cli apps list"]
+
+
 def test_mixin_that_renames_children_falls_back():
     result = _analyze("cli.py", """
         import click

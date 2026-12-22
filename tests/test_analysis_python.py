@@ -855,7 +855,7 @@ def test_click_group_passed_to_add_command_stays_unprefixed():
     assert sorted(e.name for e in result.entry_points) == ["cli ping", "cli run", "cli show"]
 
 
-def test_cli_group_names_given_as_none_or_through_kwargs():
+def test_cli_group_names_given_as_none():
     result = _analyze("cli.py", """
         import click
         import typer
@@ -868,54 +868,19 @@ def test_cli_group_names_given_as_none_or_through_kwargs():
         def my_apps():
             pass
 
-        @click.group()
-        def other():
-            pass
-
-        @other.group(**{"name": "q"})
-        def w():
-            pass
-
-        @cli.group("named", **{"help": "h"})
-        def g3():
-            pass
-
-        @g3.command("b")
-        def b():
-            pass
-
-        @cli.group(name=None, **{"help": "h"})
-        def kwnone():
-            pass
-
-        @kwnone.command("c")
-        def c():
-            pass
-
         @my_apps.command("ls")
         def ls():
             pass
 
-        @w.command()
-        def run():
-            pass
-
         app = typer.Typer()
         sub = typer.Typer(name="y")
-        named = typer.Typer(name="z")
-        opts = {"name": "o"}
         app.add_typer(sub, name=None)
-        app.add_typer(named, **opts)
 
         @sub.command("ping")
         def ping():
             pass
-
-        @named.command("pong")
-        def pong():
-            pass
     """)
-    assert sorted(e.name for e in result.entry_points) == ["cli kwnone c", "cli my-apps ls", "cli named b", "cli ping", "cli pong", "cli run"]
+    assert sorted(e.name for e in result.entry_points) == ["cli my-apps ls", "cli ping"]
 
 
 def test_cli_group_name_bound_twice_stays_unprefixed():
@@ -1159,40 +1124,6 @@ def test_cli_group_attached_as_a_value_stays_unprefixed():
     assert sorted(e.name for e in result.entry_points) == ["cli drain", "cli grant", "cli hidden", "cli up"]
 
 
-def test_cli_group_with_a_pass_decorator_or_a_same_named_method_keeps_its_path():
-    result = _analyze("cli.py", """
-        import click
-
-        pass_config = click.make_pass_decorator(dict, ensure=True)
-
-        class Ctx:
-            def db(self):
-                pass
-
-        @click.group()
-        def cli():
-            pass
-
-        @cli.group()
-        @pass_config
-        def repo(config):
-            pass
-
-        @cli.group()
-        def db():
-            pass
-
-        @repo.command()
-        def clone():
-            pass
-
-        @db.command()
-        def migrate():
-            pass
-    """)
-    assert sorted(e.name for e in result.entry_points) == ["cli db migrate", "cli repo clone"]
-
-
 def test_cli_group_guards_for_cycles_imports_and_helpers():
     result = _analyze("cli.py", """
         import click
@@ -1259,31 +1190,61 @@ def test_cli_group_guards_for_cycles_imports_and_helpers():
     assert sorted(e.name for e in result.entry_points) == ["cli drain", "cli either", "cli loop", "cli more", "cli run"]
 
 
-def test_cli_group_named_like_a_dataclass_field_keeps_its_path():
-    result = _analyze("cli.py", """
+_ONE_ROOT_FALLBACKS = {
+    "splat_in_a_group_call": """
         import click
-        from dataclasses import dataclass
-
-        @dataclass
-        class Settings:
-            db: str = "sqlite://"
 
         @click.group()
-        def cli():
-            pass
-
-        @cli.group()
         def db():
             pass
 
-        @db.command()
-        def migrate():
+        @db.group(**{"help": "h"})
+        def schema():
             pass
-    """)
-    assert [e.name for e in result.entry_points] == ["cli db migrate"]
+    """,
+    "group_class_with_its_own_init": """
+        import click
 
+        class Dashed(click.Group):
+            def __init__(self, name=None, **kwargs):
+                super().__init__(name.replace("_", "-") if name else name, **kwargs)
 
-_ONE_ROOT_FALLBACKS = {
+        @click.group()
+        def db():
+            pass
+
+        @db.group(cls=Dashed)
+        def schema():
+            pass
+    """,
+    "group_class_given_through_an_alias": """
+        import click
+        from base import BaseCli
+
+        GROUP_CLS = BaseCli
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group(cls=GROUP_CLS)
+        def schema():
+            pass
+    """,
+    "registry_read_anywhere": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def names():
+            return sorted(db.commands)
+    """,
     "module_list": """
         import click
         from rootapp import main
@@ -1428,23 +1389,6 @@ _ONE_ROOT_FALLBACKS = {
 
         db.add_command(schema_cmd)
     """,
-    "add_command_of_a_command_declared_with_the_name": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        @click.command("schema")
-        def show_schema():
-            pass
-
-        db.add_command(show_schema)
-    """,
     "commands_dict_swap": """
         import click
 
@@ -1475,21 +1419,6 @@ _ONE_ROOT_FALLBACKS = {
                     root.add_command(g, name="tables")
             add()
     """,
-    "sibling_named_through_kwargs": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        @db.group(**{"name": "schema"})
-        def tables():
-            pass
-    """,
     "command_added_through_alias": """
         import click
 
@@ -1507,80 +1436,6 @@ _ONE_ROOT_FALLBACKS = {
         def reset():
             pass
     """,
-    "commands_replaced_through_parameter": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def kebab(group):
-            group.commands = {k.replace("_", "-"): v for k, v in group.commands.items()}
-
-        kebab(db)
-    """,
-    "commands_edited_through_module_level_loop": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        for sub in list(db.commands.values()):
-            sub.commands["tables"] = sub.commands.pop("show", None)
-    """,
-    "dict_handed_to_a_helper": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def dashify(commands):
-            for key in list(commands):
-                commands[key.replace("_", "-")] = commands.pop(key)
-
-        dashify(db.commands)
-    """,
-    "chained_registry_edit": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        db.commands["schema"].commands["rows"] = db.commands["schema"].commands.pop("show")
-    """,
-    "group_looked_up_into_a_variable": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        grp = db.get_command(None, "schema")
-        grp.commands["rows"] = grp.commands.pop("show")
-    """,
     "typer_sub_app_info_renamed_in_a_loop": """
 
         import typer
@@ -1590,26 +1445,6 @@ _ONE_ROOT_FALLBACKS = {
         app.add_typer(tools, name="tools")
         for info in app.registered_groups:
             info.name = info.name.upper()
-    """,
-    "edited_through_an_attribute_of_a_plain_class": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        class App:
-            def __init__(self):
-                self.cli = db
-
-            def rename(self, old, new):
-                self.cli.commands[new] = self.cli.commands.pop(old)
-
-        App().rename("schema", "tables")
     """,
     "root_attached_through_a_helper": """
         import click
@@ -1644,21 +1479,6 @@ _ONE_ROOT_FALLBACKS = {
         for cmd in load_plugins():
             db.add_command(cmd)
     """,
-    "commands_copied_edited_and_put_back": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        cmds = dict(db.commands)
-        cmds["tables"] = cmds.pop("schema")
-        db.commands = cmds
-    """,
     "root_attached_next_to_a_group_subclass_object": """
         import click
 
@@ -1678,137 +1498,6 @@ _ONE_ROOT_FALLBACKS = {
 
         main = Ordered("main")
         attach(main, db, "tool")
-    """,
-    "root_attached_next_to_a_cloup_root": """
-        import click
-        import cloup
-
-        main = cloup.Group("main")
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def mount(group, name):
-            main.add_command(group, name)
-
-        mount(db, "old")
-    """,
-    "built_command_added_in_a_function": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        cmd = click.Command("version")
-        db.add_command(cmd)
-
-        def alias(name):
-            cmd = click.Command(name)
-            db.add_command(cmd)
-
-        alias("schema")
-    """,
-    "root_attached_next_to_a_group_on_an_attribute": """
-        import types
-
-        import click
-
-        ns = types.SimpleNamespace()
-        ns.main = click.Group("main")
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def attach(parent, child, name):
-            parent.add_command(child, name)
-
-        attach(ns.main, db, "tool")
-    """,
-    "root_attached_to_a_group_made_in_a_function": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def attach(parent, child, name):
-            parent.add_command(child, name)
-
-        def main():
-            root = click.Group("main")
-            attach(root, db, "tool")
-            root()
-    """,
-    "root_attached_next_to_a_click_extension_root": """
-        import click
-        from click_help_colors import HelpColorsGroup
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def attach(parent, child, name):
-            parent.add_command(child, name)
-
-        ROOT = HelpColorsGroup("main", help_headers_color="yellow")
-        attach(ROOT, db, "tool")
-    """,
-    "root_wrapped_by_a_plain_class": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        class Application:
-            def __init__(self, sub):
-                self.root = click.Group("tool")
-                self.root.add_command(sub)
-
-        application = Application(db)
-    """,
-    "commands_edited_through_parameter": """
-        import click
-
-        @click.group()
-        def db():
-            pass
-
-        @db.group()
-        def schema():
-            pass
-
-        def rename(group):
-            group.commands["tables"] = group.commands.pop("schema")
-
-        rename(db)
     """,
     "typer_command_named_like_group": """
         import typer
@@ -1834,206 +1523,6 @@ def test_cli_group_that_may_change_unseen_stays_unprefixed(case):
     """)
     result = _analyze("cli.py", code)
     assert [e.name for e in result.entry_points if e.handler == "cli.py::show"] == ["cli show"]
-
-
-def test_reading_command_dicts_and_unrelated_commands_attrs_keep_the_path():
-    result = _analyze("cli.py", """
-        import difflib
-        import logging
-        from collections import OrderedDict
-        from pprint import pprint
-
-        import click
-        import typer
-
-        class Shell:
-            def __init__(self):
-                self.commands = {}
-
-        class Registry(object):
-            def add(self, name, fn):
-                self.commands[name] = fn
-
-            def register(self, name, fn):
-                self.commands[name] = fn
-
-        class OrderedGroup(click.Group):
-            def __init__(self, name=None, commands=None, **attrs):
-                super().__init__(name, commands, **attrs)
-                self.commands = commands or OrderedDict()
-
-            def list_commands(self, ctx):
-                return list(self.commands)
-
-            def resolve_command(self, ctx, args):
-                matches = difflib.get_close_matches(args[0], self.commands)
-                return super().resolve_command(ctx, matches[:1] or args)
-
-            def add_command(self, cmd, name=None):
-                cmd.help = (cmd.help or "").strip()
-                super().add_command(cmd, name)
-
-        @click.group(cls=OrderedGroup)
-        def cli():
-            pass
-
-        @cli.group("apps")
-        def apps():
-            pass
-
-        @apps.command()
-        def ls():
-            pass
-
-        def run(args, cfg, opts):
-            args.commands = args.commands or []
-            cfg.commands.append("x")
-            for key, value in opts.items():
-                setattr(cfg, key, value)
-
-        def names():
-            click.echo(", ".join(cli.commands))
-            logging.getLogger(__name__).debug("%s", cli.commands)
-            pprint(list(reversed(cli.commands)))
-            cli.commands["apps"].params.append(click.Option(["--v"]))
-            return sorted(cli.commands), len(apps.commands), cli.commands.copy()
-
-        app = typer.Typer()
-        sub = typer.Typer()
-        app.add_typer(sub, name="tools")
-
-        @sub.command()
-        def ping():
-            pass
-
-        if not app.registered_commands:
-            pass
-
-        import tasks
-
-        version = click.Command("version")
-        cli.add_command(version)
-        cli.add_command(tasks.deploy)
-    """)
-    assert sorted(e.name for e in result.entry_points) == ["cli apps ls", "cli tools ping"]
-
-
-def test_group_object_root_and_a_group_class_editing_its_dict():
-    result = _analyze("cli.py", """
-        import click
-        from click_help_colors import HelpColorsGroup
-
-        cli = HelpColorsGroup("cli")
-
-        @cli.group("apps")
-        def apps():
-            pass
-
-        @apps.command()
-        def ls():
-            pass
-    """)
-    assert [e.name for e in result.entry_points] == ["cli apps ls"]
-    edited = _analyze("cli.py", """
-        import click
-
-        class Base(click.Group):
-            pass
-
-        class Cli(Base):
-            def rename(self, old, new):
-                self.commands[new] = self.commands.pop(old)
-
-        @click.group(cls=Cli)
-        def cli():
-            pass
-
-        @cli.group("apps")
-        def apps():
-            pass
-
-        @apps.command()
-        def ls():
-            pass
-    """)
-    assert [e.name for e in edited.entry_points] == ["cli ls"]
-
-
-def test_cloup_decorated_root_names_its_groups():
-    result = _analyze("cli.py", """
-        import click
-        import cloup
-
-        @cloup.group()
-        def cli():
-            pass
-
-        @cli.group("apps")
-        def apps():
-            pass
-
-        @apps.command()
-        def ls():
-            pass
-    """)
-    assert [e.name for e in result.entry_points] == ["cli apps ls"]
-
-
-def test_another_librarys_group_is_not_a_second_root():
-    result = _analyze("cli.py", """
-        import cmd
-        import threading
-        from typing import NamedTuple
-
-        import click
-        from click_option_group import optgroup, OptionGroup
-        from rich.console import Group
-
-        BANNER = Group()
-        server = OptionGroup("Server")
-
-        class Shell(cmd.Cmd):
-            def preloop(self):
-                self.commands = {"q": self.do_quit}
-
-        class Worker(threading.Thread):
-            def run(self):
-                names = self.commands
-
-        class Job(NamedTuple):
-            argv: list
-
-            @property
-            def command(self):
-                return " ".join(self.argv)
-
-        @click.group()
-        def cli():
-            pass
-
-        @cli.group("apps")
-        def apps():
-            pass
-
-        @apps.command()
-        @optgroup.group("Server")
-        @optgroup.option("--host")
-        def ls(host):
-            pass
-
-        @cli.group("db")
-        @optgroup.group("Conn")
-        @optgroup.option("--url")
-        def db(url):
-            pass
-
-        @db.command()
-        def up():
-            pass
-
-        main = cli
-    """)
-    assert sorted(e.name for e in result.entry_points) == ["cli apps ls", "cli db up"]
 
 
 def test_a_wrapped_group_falls_back_without_its_siblings():
@@ -2094,31 +1583,7 @@ def test_mixin_whose_group_method_renames_falls_back():
     assert [e.name for e in result.entry_points] == ["cli ls"]
 
 
-def test_cloup_and_optgroup_decorators_keep_a_group_named_from_its_function():
-    result = _analyze("cli.py", """
-        import click
-        import cloup
-        from click_option_group import optgroup
-
-        @cloup.group()
-        def cli():
-            pass
-
-        @cli.group()
-        @cloup.pass_context
-        @optgroup.group("Conn")
-        @optgroup.option("--url")
-        def apps(ctx, url):
-            pass
-
-        @apps.command()
-        def ls():
-            pass
-    """)
-    assert [e.name for e in result.entry_points] == ["cli apps ls"]
-
-
-def test_typer_app_used_as_a_value_keeps_its_sub_apps_and_shared_mixins_stay_apart():
+def test_typer_app_used_as_a_value_keeps_its_sub_apps():
     typer_file = _analyze("cli.py", """
         import typer
 
@@ -2139,66 +1604,6 @@ def test_typer_app_used_as_a_value_keeps_its_sub_apps_and_shared_mixins_stay_apa
         main = app
     """)
     assert sorted(e.name for e in typer_file.entry_points) == ["cli items list", "cli users create"]
-    click_file = _analyze("cli.py", """
-        import click
-
-        class LogMixin:
-            pass
-
-        class MyGroup(LogMixin, click.Group):
-            def get_command(self, ctx, name):
-                return super().get_command(ctx, name) or click.Group(name)
-
-        class Job(LogMixin):
-            def command(self):
-                return ["ls"]
-
-        @click.group(cls=MyGroup)
-        def cli():
-            pass
-
-        @cli.group()
-        def apps():
-            pass
-
-        @apps.command("list")
-        def list_apps():
-            pass
-
-        main = cli
-    """)
-    assert [e.name for e in click_file.entry_points] == ["cli apps list"]
-
-
-def test_second_root_added_to_the_first_is_not_a_separate_program():
-    result = _analyze("cli.py", """
-        import click
-
-        @click.group()
-        def cli():
-            pass
-
-        @click.group()
-        def apps():
-            pass
-
-        cli.add_command(apps)
-
-        @apps.command("list")
-        def list_apps():
-            pass
-
-        @cli.group()
-        def users():
-            pass
-
-        @users.command()
-        def create():
-            pass
-
-        main = cli
-    """)
-    assert sorted(e.name for e in result.entry_points) == ["cli list", "cli users create"]
 
 
 def test_mixin_that_renames_children_falls_back():

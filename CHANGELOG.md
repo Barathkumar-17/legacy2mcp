@@ -33,17 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (`cli hosting apps list`), and typer sub-apps added with
   `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
   same. Commands on two groups usually no longer share a name or need a
-  `-2` flow id. Where the group's name can't be known for sure from the file, its
-  commands keep today's `cli <name>`: a name from a variable or
-  `**kwargs`, a module-level name bound more than once, a group attached
-  by hand (`add_command`, a loop, `commands=[...]`), a group that another
-  command or group on the same parent may replace by having the same name,
-  any group in a file that edits `.commands` by hand or defines a group
-  class that may rename what it adds, or a name that click or typer versions
-  spell differently (a function ending in `_cmd` or `_group`). Only one
-  file is read for now: a group that another file re-attaches or renames
-  keeps the name it has in its own file. Flow ids for grouped commands
-  change; re-export selections after re-running `analyze`.
+  `-2` flow id. Where the group's name can't be known for sure from the
+  file, its commands keep today's `cli <name>`: a name from a variable or
+  `**kwargs`, a module-level name bound more than once, a group attached by
+  hand (`add_command`, a loop, `commands=[...]`), a group that a same-named
+  sibling may replace, a group named from a function that a non-click
+  decorator wraps, or a name that click or typer versions spell differently
+  (a function ending in `_cmd`, `_command`, `_group` or `_grp`). A file that
+  uses `.commands` or `.registered_groups`, a star import, a `**` splat or a
+  `cls=` alias in a group call, or defines a group class with its own
+  `__init__`, `command`/`group` method, `self.name` or renaming
+  `add_command`, keeps today's names for all its groups. Only one file is
+  read for now: a group that another file re-attaches or renames keeps the
+  name it has in its own file. Flow ids for grouped commands change;
+  re-export selections after re-running `analyze`.
 
 ## [0.10.0] - 2026-12-21
 

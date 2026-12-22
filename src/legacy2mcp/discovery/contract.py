@@ -1,8 +1,8 @@
 """
 The Legacy Interface Contract: a common, source-agnostic shape every
-`legacy2mcp discover` importer (Postman, a local OpenAPI/Swagger file, a
-database's stored-procedure catalog, a HAR capture, a declarative queue
-list) produces, for a human to review before anything gets turned into a
+`legacy2mcp discover` importer (Postman, a local OpenAPI/Swagger file, FHIR
+CapabilityStatement metadata, a database's stored-procedure catalog, a HAR
+capture, a declarative queue list) produces, for a human to review before anything gets turned into a
 runnable MCP server.
 
 This is pydantic, not a plain dataclass, because -- unlike scan.py's
@@ -83,6 +83,9 @@ class ContractOperation(BaseModel):
 class LegacyInterfaceContract(BaseModel):
     source_label: str
     generated_at: str
+    base_url: str | None = None
+    accept: str | None = None
+    notes: list[str] = Field(default_factory=list)
     operations: list[ContractOperation] = Field(default_factory=list)
 
 

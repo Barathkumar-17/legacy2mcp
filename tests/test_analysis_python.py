@@ -2027,6 +2027,41 @@ def test_annotated_typer_app_and_local_list_keep_their_path():
     assert sorted(e.name for e in result.entry_points) == ["cli schema show", "cli users add"]
 
 
+def test_redis_writes_are_side_effects():
+    result = _analyze("app.py", """
+        import redis
+        from redis import Redis
+
+        r = redis.Redis()
+        client = Redis()
+
+        def cache():
+            r.set("k", "v")
+            r.hset("h", "f", "v")
+            client.lpush("queue", "job")
+            redis.Redis().setnx("flag", "1")
+            r.publish("events", "started")
+            r.get("k")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "cache")
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("db", "write", "k"),
+        ("db", "write", "h"),
+        ("db", "write", "queue"),
+        ("db", "write", "flag"),
+        ("queue", "write", "events"),
+    ]
+
+
+def test_untracked_set_call_is_not_a_redis_write():
+    result = _analyze("app.py", """
+        def f(cache):
+            cache.set("k", "v")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "f")
+    assert func.side_effects == []
+
+
 def test_route_keyword_path_literal_only():
     result = _analyze("app.py", """
         from flask import Flask

@@ -110,6 +110,19 @@ legacy2mcp inspect --config examples/jms/config.template.yaml
 
 The adapter does not create destinations; declare `order-events` and the
 others on the broker first. Topics are send-only.
+
+## Telemetry (MQTT)
+
+| File | What it shows |
+|------|---------------|
+| [`mqtt/config.template.yaml`](mqtt/config.template.yaml) | **Production-shaped template**: allowlisted MQTT topics, read-only `latest_` tools for retained or recent values, a wildcard topic marked on purpose, a publish tool kept off until `allow_write_operations: true`, and audit logging |
+
+```bash
+pip install "legacy2mcp[mqtt]"
+export PLANT_MQTT_URL=mqtt://user:***@localhost:1883
+legacy2mcp inspect --config examples/mqtt/config.template.yaml
+```
+
 ## Queues (IBM MQ)
 
 | File | What it shows |

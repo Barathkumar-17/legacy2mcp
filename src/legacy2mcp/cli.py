@@ -15,6 +15,7 @@ from legacy2mcp.config import ConfigError, Legacy2McpConfig, load_config
 from legacy2mcp.discovery import (
     classify,
     dbtables,
+    fhir,
     generate,
     har,
     openapi,
@@ -335,6 +336,12 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             spec = openapi.load_spec_from_file(args.openapi_file)
             contract = openapi.contract_from_spec(spec, args.openapi_file)
             source_label = args.openapi_file
+        elif args.fhir_metadata_file:
+            contract = fhir.contract_from_file(args.fhir_metadata_file)
+            source_label = args.fhir_metadata_file
+        elif args.fhir_url:
+            contract = fhir.contract_from_url(args.fhir_url)
+            source_label = contract.source_label
         elif args.queue_config:
             contract = queue_contract.load_queue_contract(args.queue_config)
             source_label = args.queue_config
@@ -357,7 +364,8 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             source_label = f"{args.db_dialect} database"
         else:
             print(
-                "Pass one of --postman-file, --openapi-file, --har-file, --queue-config, "
+                "Pass one of --postman-file, --openapi-file, --fhir-metadata-file, --fhir-url, "
+                "--har-file, --queue-config, "
                 "--webpage-url, --html-file, or --stored-procs (with --db-dialect and --db-dsn-env).",
                 file=sys.stderr,
             )
@@ -948,7 +956,8 @@ def main(argv: list[str] | None = None) -> None:
             "Discover a legacy interface's real shape (operations, inputs, enums, error "
             "codes, confidence) into a human-reviewable contract.yaml, before `init "
             "--from-contract` turns it into a runnable server. Covers formats `init` "
-            "can't read directly: Postman collections, local OpenAPI/Swagger files, a "
+            "can't read directly: Postman collections, local OpenAPI/Swagger files, FHIR "
+            "CapabilityStatement metadata, a "
             "database's stored-procedure catalog, declarative queue definitions, and a "
             "plain webpage's HTML forms."
         ),
@@ -956,6 +965,17 @@ def main(argv: list[str] | None = None) -> None:
     discover_source_group = discover_parser.add_mutually_exclusive_group()
     discover_source_group.add_argument("--postman-file", help="A Postman Collection (v2.1 schema) JSON file.")
     discover_source_group.add_argument("--openapi-file", help="A local OpenAPI/Swagger spec file (JSON or YAML).")
+    discover_source_group.add_argument(
+        "--fhir-metadata-file",
+        help="A saved FHIR CapabilityStatement JSON file; reads only this file and makes no network request.",
+    )
+    discover_source_group.add_argument(
+        "--fhir-url",
+        help=(
+            "A FHIR base URL; fetches only [base]/metadata as application/fhir+json and emits "
+            "reviewed read/search operations. Redirects and referenced resources are not followed."
+        ),
+    )
     discover_source_group.add_argument(
         "--har-file",
         help=(

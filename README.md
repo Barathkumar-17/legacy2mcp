@@ -254,7 +254,10 @@ See the [security model](docs/security.md).
 > [Configuration](docs/configuration.md#point-it-at-a-rabbitmq-queue). JMS
 > queues and topics (ActiveMQ / Artemis over STOMP) work the same way, with
 > allowlisted destinations, read-only browse and opt-in send tools: see
-> [Configuration](docs/configuration.md#point-it-at-a-jms-queue-or-topic). Redis
+> [Configuration](docs/configuration.md#point-it-at-a-jms-queue-or-topic). MQTT
+> telemetry topics get read-only `latest_` tools for retained or recent values
+> and opt-in publish tools: see
+> [Configuration](docs/configuration.md#point-it-at-mqtt-telemetry). Redis
 > keys work the same way: allowlisted patterns, read-only by default, with
 > opt-in writes: see
 > [Configuration](docs/configuration.md#point-it-at-a-redis-key-space). A

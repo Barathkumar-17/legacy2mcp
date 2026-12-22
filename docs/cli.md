@@ -150,10 +150,22 @@ first:
 ```bash
 legacy2mcp discover --postman-file my-collection.json --out contract.yaml
 legacy2mcp discover --openapi-file spec.yaml --out contract.yaml
+legacy2mcp discover --fhir-url https://fhir.example.com/r4 --out contract.yaml
+legacy2mcp discover --fhir-metadata-file capability-statement.json --out contract.yaml
 legacy2mcp discover --har-file traffic.har --out contract.yaml
 legacy2mcp discover --stored-procs --db-dialect postgres --db-dsn-env LEGACY_DB_DSN --out contract.yaml
 legacy2mcp discover --queue-config queues.yaml --out contract.yaml
 ```
+
+FHIR discovery fetches only `[base]/metadata` when `--fhir-url` is used.
+The offline `--fhir-metadata-file` form makes no network request. Both forms
+emit only resource `read` and `search-type` interactions in this first slice.
+Create, update, patch, delete, transaction, history, vread, and custom
+operations are not emitted. Search parameters of type `string`, `token`,
+`date`, and `number`, plus `_count`, are included; complex or unsupported
+parameters are omitted and the search operation is marked `needs_review`.
+See [Connect a FHIR server](connecting/fhir.md) for the exact limits and PHI
+guidance.
 
 A website *can* go through `discover --webpage-url` too (see below) if you
 want to review the contract before anything gets built -- `init

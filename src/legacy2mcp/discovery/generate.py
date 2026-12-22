@@ -132,6 +132,7 @@ _CONTRACT_PAGE_TEMPLATE = """<!doctype html>
     Source: <code>{source}</code> &middot; Generated {generated_at}<br>
     {summary}
   </div>
+  {contract_notes}
 
   <table>
     <thead><tr><th>Operation</th><th>Effect</th><th>Confidence</th><th>Fields</th><th>Description / notes</th></tr></thead>
@@ -180,11 +181,19 @@ def render_contract_html(contract: LegacyInterfaceContract, source_label: str) -
     )
 
     contract_json = contract.model_dump_json().replace("</", "<\\/")
+    contract_notes = (
+        '<div class="note"><strong>Contract notes</strong><ul>'
+        + "".join(f"<li>{_esc(note)}</li>" for note in contract.notes)
+        + "</ul></div>"
+        if contract.notes
+        else ""
+    )
 
     return _CONTRACT_PAGE_TEMPLATE.format(
         source=_esc(source_label),
         generated_at=generated_at,
         summary=summary,
+        contract_notes=contract_notes,
         rows=rows,
         element_id=CONTRACT_HTML_ELEMENT_ID,
         contract_json=contract_json,

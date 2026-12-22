@@ -1,0 +1,75 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing MQTT telemetry to an AI agent as an
+# MCP server.
+#
+# The LLM never names a topic: each topic listed below gets fixed tools,
+#   <id>_latest_<name>    read-only: connects, returns the retained value or
+#                         what is published within wait_seconds, disconnects
+#   <id>_publish_<name>   a write: sends one JSON message, and only exists for
+#                         write/both topics when allow_write_operations is true
+#
+#     pip install "legacy2mcp[mqtt]"
+#     export PLANT_MQTT_URL='mqtts://reader:password@broker.internal:8883'
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: plant
+    type: mqtt
+    enabled: true
+    config:
+      # Broker URL, read from this environment variable on every call --
+      # never put it in this file. mqtt:// defaults to port 1883, mqtts:// to 8883.
+      url_env: PLANT_MQTT_URL
+
+      # mqtts:// only. Each names an environment variable holding a file path.
+      # Leave tls_ca_file_env out to trust the system's CAs.
+      # tls_ca_file_env: PLANT_MQTT_CA
+      # tls_client_cert_env: PLANT_MQTT_CERT   # mutual TLS: set both or neither
+      # tls_client_key_env: PLANT_MQTT_KEY
+
+      # Publishing is a write. Keep this false until you've reviewed which
+      # topics an agent should be able to send to.
+      allow_write_operations: false
+
+      # Connecting, and waiting for the broker to confirm a subscribe or a QoS 1 publish.
+      timeout_seconds: 5
+
+      # How long a latest call listens after subscribing. A retained value
+      # comes back at once; without one, only what is published meanwhile is seen.
+      wait_seconds: 2
+
+      # Largest payload a publish sends; a longer received payload is cut short.
+      max_payload_bytes: 65536
+
+      topics:
+        - name: boiler_temp
+          topic: plant/boiler/1/temperature
+          description: "Boiler 1 water temperature in Celsius."
+          # direction defaults to read
+
+        # A wildcard topic must say so, and can only be read.
+        - name: line_status
+          topic: plant/line/+/status
+          wildcard: true
+          max_messages: 20
+          description: "Status of every production line."
+
+        # A control topic: hidden until allow_write_operations is true.
+        - name: boiler_setpoint
+          topic: plant/boiler/1/setpoint
+          direction: write
+          qos: 1            # succeed only after the broker's PUBACK
+          description: "Set boiler 1's target temperature."
+          fields:
+            - { name: celsius, type: number, required: true }
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

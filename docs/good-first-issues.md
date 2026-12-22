@@ -28,8 +28,8 @@ shows where everything lives.
    *Files:* `_PAYMENT_LIBS` / `_PAYMENT_PACKAGES`.
 8. **More email SDKs**: Postmark (Python), Mailgun's REST client, AWS SES via boto3
    (`ses.send_email`).
-9. **Redis writes** (`redis.set`, `hset`, `lpush`, `publish`) as a `db` or
-   `queue` side effect, with a risk rule.
+9. ~~**Redis writes** (`redis.set`, `hset`, `lpush`, `publish`) as a `db` or
+   `queue` side effect, with a risk rule.~~ Done (#305, Python analyzer).
 10. **Elasticsearch / OpenSearch** `index`, `delete`, `search` calls as a `db`
     resource (microblog in `docs/sample-report` uses it).
 11. **Template-string SQL in Python** (`cursor.execute(f"DELETE FROM {t}")`): reuse

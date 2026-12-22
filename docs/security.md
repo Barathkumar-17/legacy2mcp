@@ -319,6 +319,40 @@ supplies a queue or topic name: each destination in config gets fixed
    password. `stomp.py` is imported lazily and only installed with the `jms`
    extra.
 
+## MQTT adapter
+
+The `mqtt` adapter reads telemetry from an MQTT 3.1.1 broker through
+paho-mqtt. The model never supplies a topic: each topic in config gets fixed
+`latest_<name>` / `publish_<name>` tools.
+
+1. **Allowlisted topics only.** A topic cannot come from a tool argument, and
+   tool inputs use `additionalProperties: false`. Unknown config keys are an
+   error, so a typo can't silently change what is exposed.
+2. **No wildcard subscription by accident.** A topic containing `+` or `#` is
+   rejected unless its entry sets `wildcard: true`, and the filter must be
+   well formed. A wildcard topic can only be read, never published to.
+3. **Publishing is a write, twice opted in.** Topics are `direction: read`
+   unless they say otherwise, and a publish tool exists only for a `write` or
+   `both` topic when the adapter also sets `allow_write_operations: true`. A
+   control topic is therefore read-only by default. The payload is one JSON
+   object checked against the topic's `fields` and capped at
+   `max_payload_bytes`; with QoS 1 a publish succeeds only after `PUBACK`.
+   `retain` is off unless the topic sets it.
+4. **Reads hold nothing open.** Each call connects with a random client id
+   and a clean session, subscribes to the one topic, collects up to
+   `max_messages` messages or waits `wait_seconds` (at most 60), then
+   disconnects. The broker keeps no session for the adapter and there are no
+   background subscriptions. Reading does not change a retained value.
+   Received payloads over `max_payload_bytes` are cut short and flagged.
+5. **Credentials stay in the environment.** The broker URL, including any
+   username and password, is read from the variable named by `url_env` at
+   call time, and TLS CA, certificate and key paths from their own variables.
+   Error messages name the variable and host, never the URL or password.
+   paho-mqtt is imported lazily and only installed with the `mqtt` extra.
+
+What it does *not* do yet: MQTT 5 properties, QoS 2, persistent sessions,
+and WebSocket transport.
+
 ## Redis adapter
 
 The `redis` adapter turns an allowlisted set of Redis keys into MCP tools. The

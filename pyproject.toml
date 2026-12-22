@@ -60,6 +60,9 @@ dev = [
     # The MongoDB adapter's tests run against mongomock; pymongo supplies bson.
     "pymongo>=4.6,<5",
     "mongomock>=4.1,<5",
+    # The MQTT adapter's tests drive the real paho client against a small
+    # in-process broker (tests/mock_mqtt_broker.py).
+    "paho-mqtt>=2.1,<3",
 ]
 # `legacy2mcp analyze` (whole-codebase analysis). Kept out of the core install
 # so the SOAP/DB/REST server path stays as light as it is today. Python is
@@ -112,6 +115,8 @@ ibmmq = ["pymqi>=1.12,<2"]
 kafka = ["confluent-kafka>=2.3,<3"]
 # Redis adapter client, imported lazily when a Redis tool is called.
 redis = ["redis>=5.0,<9"]
+# MQTT adapter client, imported lazily when an MQTT tool is called.
+mqtt = ["paho-mqtt>=2.1,<3"]
 # SOAP WS-Security XML Signature. Kept optional because xmlsec may need
 # platform native libraries and is imported only when signature is configured.
 wsse = ["xmlsec>=1.3,<2", "zeep>=4.3,<5"]

@@ -996,6 +996,66 @@ This first release is read-only: there are no insert or update tools yet, and
 lives at [`examples/mongodb/config.template.yaml`](../examples/mongodb/config.template.yaml);
 see [security.md](security.md#mongodb-adapter) for how queries are bounded.
 
+## Point it at MQTT telemetry
+
+```bash
+pip install "legacy2mcp[mqtt]"   # adds paho-mqtt
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: plant
+    type: mqtt
+    config:
+      url_env: PLANT_MQTT_URL      # mqtt(s)://user:pass@host:port, never in the YAML
+      allow_write_operations: false
+      wait_seconds: 2              # how long a read listens after subscribing
+      topics:
+        - name: boiler_temp
+          topic: plant/boiler/1/temperature   # direction defaults to read
+        - name: line_status
+          topic: plant/line/+/status
+          wildcard: true           # required for + or #; wildcard topics are read-only
+          max_messages: 20
+        - name: setpoint
+          topic: plant/boiler/1/setpoint
+          direction: write         # publish tool, only with allow_write_operations: true
+          qos: 1
+          fields:
+            - { name: celsius, type: number, required: true }
+```
+
+Each topic gets fixed tools; none of them takes a topic, so the model can only reach the
+topics listed here:
+
+- **`plant_latest_boiler_temp`** (read-only, for `read` and `both` topics) connects with a
+  clean session, subscribes to the topic, collects up to `max_messages` messages or waits
+  `wait_seconds`, and disconnects:
+
+  ```text
+  plant_latest_boiler_temp {}
+  -> {"messages": [{"topic": "plant/boiler/1/temperature", "payload": {"celsius": 71.5},
+                    "qos": 0, "retained": true}],
+      "count": 1, "timed_out": false}
+  ```
+
+  A retained value arrives right after subscribing, so the call usually returns at once.
+  Without one, only what is published during the wait is seen; an empty list with
+  `timed_out: true` means nothing arrived, and is not an error. A payload that is valid
+  JSON comes back parsed, anything else as text; one over `max_payload_bytes` is cut short
+  and flagged `"payload_truncated": true`.
+- **`plant_publish_setpoint`** (a write, for `write` and `both` topics) only exists with
+  `allow_write_operations: true`. Its arguments are the topic's `fields`, sent as one JSON
+  payload. With `qos: 1` it succeeds only after the broker's `PUBACK`; `retain: true` asks
+  the broker to keep the message as the topic's retained value.
+
+For `mqtts://`, `tls_ca_file_env` names an environment variable holding the path of a CA
+bundle to trust instead of the system's, and `tls_client_cert_env` / `tls_client_key_env`
+hold a client certificate and key for mutual TLS. A template lives at
+[`examples/mqtt/config.template.yaml`](../examples/mqtt/config.template.yaml); see
+[security.md](security.md#mqtt-adapter) for what a call does on the broker.
+
 ## Point it at a GraphQL API
 
 ```bash
@@ -1206,7 +1266,7 @@ against a live SAP system. Start from
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, or `mongodb` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, or `mqtt` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -1347,6 +1407,26 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.destinations[].max_messages` | `10` | most messages one browse returns |
 | `adapters[].config.destinations[].browse` | `true` | `false` drops this destination's browse tool (browsing requeues unacknowledged messages) |
 | `adapters[].config.destinations[].fields[].name` / `.type` / `.required` / `.description` | — / `string` / `false` | the send tool's arguments; `type` is `string`, `integer`, `number`, `boolean`, `object`, or `array` |
+
+**MQTT adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.url_env` | — | env var holding the `mqtt://` or `mqtts://` URL (default ports 1883 / 8883) |
+| `adapters[].config.tls_ca_file_env` | unset | `mqtts` only: env var holding the path of a CA bundle; unset trusts the system CAs |
+| `adapters[].config.tls_client_cert_env` / `.tls_client_key_env` | unset | `mqtts` only: env vars holding a client certificate and key path for mutual TLS; set both or neither |
+| `adapters[].config.allow_write_operations` | `false` | expose the publish tools |
+| `adapters[].config.timeout_seconds` | `5` | connecting, and waiting for `SUBACK` and a QoS 1 `PUBACK` |
+| `adapters[].config.wait_seconds` | `2` | how long a latest call listens after subscribing (at most 60) |
+| `adapters[].config.max_payload_bytes` | `65536` | largest payload a publish sends; longer received payloads are cut short |
+| `adapters[].config.topics[].name` / `.description` | — | one allowlisted topic; `name` (letters, digits, `_`, `-`) is the tool-name suffix |
+| `adapters[].config.topics[].topic` | — | the MQTT topic; `+` or `#` needs `wildcard: true` |
+| `adapters[].config.topics[].direction` | `read` | `read` (latest tool), `write` (publish tool), or `both` |
+| `adapters[].config.topics[].wildcard` | `false` | must be `true` for a topic with `+` or `#`; such a topic can only be read |
+| `adapters[].config.topics[].qos` | `0` | `0` or `1`, for the subscription and for publishing |
+| `adapters[].config.topics[].max_messages` | `1` | most messages one latest call returns (at most 100) |
+| `adapters[].config.topics[].retain` | `false` | publish as the topic's retained value |
+| `adapters[].config.topics[].fields[].name` / `.type` / `.required` / `.description` | — / `string` / `false` | the publish tool's arguments; `type` is `string`, `integer`, `number`, `boolean`, `object`, or `array` |
 
 **GraphQL adapter config:**
 

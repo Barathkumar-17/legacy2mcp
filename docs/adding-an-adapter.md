@@ -111,7 +111,10 @@ class CsvAdapter(BaseAdapter):
 
 Tool names are `<adapter_id>_<operation>`. Put provenance in `metadata`
 (`side_effect`, `confidence`, `error_codes`): `describe_capabilities` and
-`legacy2mcp inspect` show it.
+`legacy2mcp inspect` show it. If a tool takes sensitive values (patient
+identifiers, whole messages), set `audit_log_arguments` in `metadata` to the list
+of argument names whose values may be logged, `[]` for none: the audit log then
+redacts every other value.
 
 ### 3. Register it
 

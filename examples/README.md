@@ -123,6 +123,19 @@ export PLANT_MQTT_URL=mqtt://user:***@localhost:1883
 legacy2mcp inspect --config examples/mqtt/config.template.yaml
 ```
 
+## Healthcare messages (HL7 v2)
+
+| File | What it shows |
+|------|---------------|
+| [`hl7/config.template.yaml`](hl7/config.template.yaml) | **Production-shaped template**: allowlisted QBP and QRY queries over MLLP, masked patient fields, TLS files from environment variables, argument values kept out of the audit log, and audit logging |
+
+```bash
+pip install "legacy2mcp[hl7]"
+legacy2mcp inspect --config examples/hl7/config.template.yaml
+```
+
+The adapter's tests use a fake endpoint, not a real HL7 engine.
+
 ## Queues (IBM MQ)
 
 | File | What it shows |

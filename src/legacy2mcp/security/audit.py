@@ -15,10 +15,9 @@ bearer token the HTTP request carried (see http_auth.py). It is "unknown"
 when no role applies, which is every call when no `authorization` block
 is configured.
 
-A tool can name the only argument values that may be logged (`loggable`):
-the call is still recorded with every argument name, but each other value,
-including any argument the tool never declared, is replaced by a placeholder.
-The HL7 adapter uses this for patient identifiers and whole messages.
+A tool that handles sensitive values has its arguments passed through
+`redact_arguments` first. The HL7 adapter uses this for patient identifiers
+and whole messages.
 """
 
 from __future__ import annotations
@@ -26,11 +25,40 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
+import jsonschema
+
 REDACTED = "[redacted]"
+UNDECLARED = "[undeclared]"
+
+
+def redact_arguments(
+    arguments: dict[str, Any], input_schema: dict[str, Any], loggable: Collection[str]
+) -> dict[str, Any]:
+    """What may be logged of a call to a tool that handles sensitive values.
+
+    Only a value named in ``loggable`` is kept, and only when it fits its own
+    schema: calls are logged before validation, so a caller could otherwise put
+    anything there. Every other value is replaced. Arguments the tool never
+    declared are only counted, since the caller made up their names too."""
+    properties = input_schema.get("properties", {})
+
+    def shown(name: str, value: Any) -> Any:
+        if name not in loggable:
+            return REDACTED
+        try:
+            jsonschema.validate(instance=value, schema=properties[name])
+        except jsonschema.ValidationError:
+            return REDACTED
+        return value
+
+    logged = {name: shown(name, value) for name, value in arguments.items() if name in properties}
+    if len(logged) < len(arguments):
+        logged[UNDECLARED] = len(arguments) - len(logged)
+    return logged
 
 
 class AuditLogger:
@@ -49,17 +77,8 @@ class AuditLogger:
             with open(self.path, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
-    def log_call_start(
-        self,
-        tool_name: str,
-        arguments: dict[str, Any],
-        identity: str = "unknown",
-        loggable: Iterable[str] | None = None,
-    ) -> float:
+    def log_call_start(self, tool_name: str, arguments: dict[str, Any], identity: str = "unknown") -> float:
         started_at = time.time()
-        if loggable is not None:
-            shown = set(loggable)
-            arguments = {k: (v if k in shown else REDACTED) for k, v in arguments.items()}
         self._write(
             {
                 "event": "tool_call_start",

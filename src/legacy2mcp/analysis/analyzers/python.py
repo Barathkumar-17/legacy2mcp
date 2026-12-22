@@ -959,6 +959,7 @@ class PythonAnalyzer:
         declared: dict[str, list[object]] = {}  # decorated function -> names it may register under
         group_classes, maybe_group_classes = _class_kinds(tree, imports)
         built_roots: set[str] = set()  # module-level `cli = click.Group()` and the like
+        added: set[str] = set()  # names handed to some `add_command`
 
         def literal(node: ast.AST | None) -> object:
             if node is None or (isinstance(node, ast.Constant) and node.value is None):
@@ -1048,6 +1049,7 @@ class PythonAnalyzer:
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
                 if isinstance(cmd, ast.Name):
                     ambiguous.add(cmd.id)
+                    added.add(cmd.id)
                 given = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords
                                                                       if k.arg == "name"), None)
                 name = literal(given)
@@ -1098,15 +1100,16 @@ class PythonAnalyzer:
                 or _renaming_group_class(tree, maybe_group_classes)):  # any group's children may differ
             ambiguous |= {var for var, links in parents.items() if links != [(None, None)]}
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        # group objects made anywhere else (`ns.main = click.Group()`, one in a function) may be programs too
-        # group objects made outside module-level names (`ns.main = click.Group()`, one in a function) may be
-        # programs too; ones made in a class are a group class's own (dynamic) commands
+        # Programs in this file: roots not added under another group, plus group objects made other than as
+        # module-level names (`ns.main = click.Group()`, one in a function or a plain class); ones a group
+        # class makes are its own (dynamic) commands.
         made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call)
                    and (_group_class_name(imports.qualify(dotted(node.func) or "")) or dotted(node.func) in group_classes
                         or imports.qualify(dotted(node.func) or "") in {"typer.Typer", "typer.main.Typer"})
-                   and _enclosing(node, up, ast.ClassDef) is None)
-        named = len(set(typers) | built_roots)  # made at module level under a name: counted in `parents` already
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made - named > 1)
+                   and getattr(_enclosing(node, up, ast.ClassDef), "name", None) not in maybe_group_classes)
+        named = len(set(typers) | built_roots)  # made at module level under a name: in `parents` already
+        programs = len(roots - added) + made - named
+        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, programs > 1)
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}

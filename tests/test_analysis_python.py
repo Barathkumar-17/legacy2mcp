@@ -1776,6 +1776,24 @@ _ONE_ROOT_FALLBACKS = {
         ROOT = HelpColorsGroup("main", help_headers_color="yellow")
         attach(ROOT, db, "tool")
     """,
+    "root_wrapped_by_a_plain_class": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        class Application:
+            def __init__(self, sub):
+                self.root = click.Group("tool")
+                self.root.add_command(sub)
+
+        application = Application(db)
+    """,
     "commands_edited_through_parameter": """
         import click
 
@@ -2150,6 +2168,37 @@ def test_typer_app_used_as_a_value_keeps_its_sub_apps_and_shared_mixins_stay_apa
         main = cli
     """)
     assert [e.name for e in click_file.entry_points] == ["cli apps list"]
+
+
+def test_second_root_added_to_the_first_is_not_a_separate_program():
+    result = _analyze("cli.py", """
+        import click
+
+        @click.group()
+        def cli():
+            pass
+
+        @click.group()
+        def apps():
+            pass
+
+        cli.add_command(apps)
+
+        @apps.command("list")
+        def list_apps():
+            pass
+
+        @cli.group()
+        def users():
+            pass
+
+        @users.command()
+        def create():
+            pass
+
+        main = cli
+    """)
+    assert sorted(e.name for e in result.entry_points) == ["cli list", "cli users create"]
 
 
 def test_mixin_that_renames_children_falls_back():

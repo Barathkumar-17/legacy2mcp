@@ -333,9 +333,11 @@ class Legacy2McpApp:
         except AdapterError as exc:
             self.audit.log_call_error(name, started_at, str(exc), identity=identity)
             raise ValueError(str(exc)) from exc
-        except Exception as exc:  # pragma: no cover - defensive catch-all
+        except Exception as exc:  # defensive catch-all
+            # Any text could quote a value here, so a redacting tool logs only the type.
+            detail = type(exc).__name__ if loggable is not None else str(exc)
             self.audit.log_call_error(
-                name, started_at, f"Unexpected error: {exc}", identity=identity
+                name, started_at, f"Unexpected error: {detail}", identity=identity
             )
             raise
 

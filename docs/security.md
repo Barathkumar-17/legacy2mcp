@@ -417,9 +417,11 @@ what comes back. Everything it handles is protected health information (PHI).
    that client keeps: name, date of birth, address and results included, by default.
    Masking goes by segment and field number, so text in which those cannot be
    trusted is refused: line feeds mixed with carriage-return segment ends, or a
-   line that starts with neither a standard segment name nor a `Z` one. That
+   line that starts with neither a standard segment name nor a `Z` one, or an
+   `ADD` segment, which continues the one before it. That
    catches most stray line breaks inside a segment, but not one where the rest of
-   the line happens to start with a valid segment name.
+   the line happens to start with a valid segment name (or a `Z` word such as
+   `ZIP`).
    It does not search values: a social security number sent somewhere
    else, such as an `SS` identifier in `PID-3`, free text in `NTE-3`, or a query
    parameter the reply repeats in `QPD`, is not recognised, so mask those fields
@@ -429,8 +431,8 @@ what comes back. Everything it handles is protected health information (PHI).
    the *values* are replaced with `[redacted]`: patient identifiers in a query,
    and the whole message given to `parse_message`. Only a valid
    `limit` is logged as-is. The call is logged before the schema check rejects it,
-   so a `limit` that is not one is redacted, and an argument the tool does not
-   declare is logged as `[undeclared]`, without its name or value. A schema-validation failure is
+   so a `limit` that is not one is redacted, and arguments the tool does not
+   declare are only counted, under `[undeclared]`. A schema-validation failure is
    logged without the message text, which would quote the value. Error messages
    never contain message content. With `redact_audit_arguments: false` the
    values are logged as-is, like any other adapter.

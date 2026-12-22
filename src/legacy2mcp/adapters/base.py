@@ -24,6 +24,8 @@ class ToolDefinition:
     output_schema: dict[str, Any] = field(default_factory=dict)
     # Free-form provenance info surfaced in `legacy2mcp inspect` and
     # useful for audit logs (e.g. {"wsdl_operation": "GetRecordStatus"}).
+    # `audit_log_arguments`, a list of argument names, marks a tool that handles
+    # sensitive values: the audit log keeps only those arguments' values.
     metadata: dict[str, Any] = field(default_factory=dict)
 
 

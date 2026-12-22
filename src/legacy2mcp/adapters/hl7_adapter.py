@@ -38,6 +38,7 @@ import socket
 import ssl
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -47,6 +48,7 @@ from legacy2mcp.config import (
     Hl7QueryParamSettings,
     Hl7QuerySettings,
     hl7_unsafe_character,
+    is_hl7_segment_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,21 +64,6 @@ _REJECTED_QUERY_STATUS = frozenset({"AE", "AR"})
 # QAK-2 status for a query that ran and matched nothing.
 _NO_DATA_QUERY_STATUS = "NF"
 
-# The segments HL7 v2.1 to v2.8 define. Sites name their own ones Z...
-_STANDARD_SEGMENTS = frozenset(
-    """
-    ABS ACC ADD ADJ AFF AIG AIL AIP AIS AL1 APR ARQ ARV AUT BHS BLC BLG BPO BPX BTS BTX BUI
-    CDM CDO CER CM0 CM1 CM2 CNS CON CSP CSR CSS CTD CTI DB1 DG1 DMI DON DPS DRG DSC DSP
-    ECD ECR EDU EQL EQP EQU ERQ ERR EVN FAC FHS FT1 FTS GOL GP1 GP2 GT1 IAM IAR IIM ILT
-    IN1 IN2 IN3 INV IPC IPR ISD ITM IVC IVT LAN LCC LCH LDP LOC LRL MCP MFA MFE MFI MRG
-    MSA MSH NCK NDS NK1 NPU NSC NST NTE OBR OBX ODS ODT OM1 OM2 OM3 OM4 OM5 OM6 OM7 OMC
-    ORC ORG ORO OVR PAC PCE PCR PD1 PDA PDC PEO PES PID PKG PM1 PMT PR1 PRA PRB PRC PRD
-    PRT PSG PSH PSL PSS PTH PV1 PV2 PYE QAK QID QPD QRD QRF QRI RCP RDF RDT REL RF1 RFI
-    RGS RMI ROL RQ1 RQD RX1 RXA RXC RXD RXE RXG RXO RXR RXV SAC SCD SCH SCP SDD SFT SGH
-    SGT SHP SID SLT SPM SPR STF STZ TCC TCD TQ1 TQ2 TXA UAC UB1 UB2 URD URS VAR VND VTQ
-    """.split()
-)
-_SITE_SEGMENT = re.compile(r"Z[A-Z0-9]{2}")
 MASKED = "[masked]"
 
 _LIMIT_ARGUMENT = "limit"
@@ -85,6 +72,26 @@ _LIMIT_ARGUMENT = "limit"
 def mllp_frame(message: str) -> bytes:
     """Wrap an HL7 message in MLLP framing."""
     return MLLP_START + message.encode("utf-8") + MLLP_END
+
+
+def _connect(host: str, port: int, time_left: Callable[[], float]) -> socket.socket:
+    """Connect to the first address of ``host`` that answers. Unlike
+    ``socket.create_connection``, all addresses share one time limit."""
+    error: OSError | None = None
+    for family, kind, proto, _, address in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        try:
+            sock = socket.socket(family, kind, proto)
+        except OSError as exc:  # an address family this machine doesn't support
+            error = exc
+            continue
+        try:
+            sock.settimeout(time_left())
+            sock.connect(address)
+            return sock
+        except OSError as exc:
+            sock.close()
+            error = exc
+    raise error or OSError("the host name has no address")
 
 
 def mllp_exchange(
@@ -113,7 +120,7 @@ def mllp_exchange(
         return remaining
 
     try:
-        raw = socket.create_connection((host, port), timeout=timeout)
+        raw = _connect(host, port, time_left)
         try:
             raw.settimeout(time_left())
             sock = tls_context.wrap_socket(raw, server_hostname=host) if tls_context else raw
@@ -157,10 +164,6 @@ def _hl7_module() -> Any:
     return hl7
 
 
-def _is_segment_name(name: str) -> bool:
-    return name in _STANDARD_SEGMENTS or _SITE_SEGMENT.fullmatch(name) is not None
-
-
 def _parse(text: str) -> Any:
     """Parse ER7 text, tolerating CRLF or LF segment ends. Never echoes content.
 
@@ -179,7 +182,7 @@ def _parse(text: str) -> Any:
         message = hl7.parse(cleaned)
     except Exception as exc:
         raise AdapterError("The text could not be parsed as an HL7 v2 message.") from exc
-    if not all(_is_segment_name(str(segment[0])) for segment in message):
+    if not all(is_hl7_segment_name(str(segment[0])) for segment in message):
         raise AdapterError("The HL7 message has a line that is not a known segment.")
     return message
 
@@ -223,6 +226,8 @@ def _summarize(message: Any, max_segments: int, masked: frozenset[str]) -> dict[
     msh = header("MSH") or {}
     ack = header("MSA")
     qak = header("QAK")
+    # DSC-1 is a pointer to the rest of a reply the endpoint split up.
+    continued = _field(_first_segment(message, "DSC"), 1) != ""
     total = len(message)
     return {
         "message_type": msh.get("9", ""),
@@ -230,7 +235,7 @@ def _summarize(message: Any, max_segments: int, masked: frozenset[str]) -> dict[
         "acknowledgement_code": None if ack is None else ack.get("1", ""),
         "query_status": None if qak is None else qak.get("2", ""),
         "segment_count": total,
-        "truncated": total > max_segments,
+        "truncated": total > max_segments or continued,
         "segments": [
             {"name": str(segment[0]), "fields": _visible_fields(segment, masked)}
             for segment in message[:max_segments]
@@ -436,6 +441,8 @@ class Hl7Adapter(BaseAdapter):
         ack = _first_segment(parsed, "MSA")
         if ack is None:
             raise AdapterError("The HL7 reply has no MSA segment, so it cannot be matched to this query.")
+        if len(parsed.segments("MSA")) > 1:
+            raise AdapterError("The HL7 reply has more than one MSA segment, so its outcome is unclear.")
         code = _field(ack, 1)
         if code in _REJECTED_ACK_CODES:
             raise AdapterError(f"The HL7 endpoint rejected the query (acknowledgement code {code}).")

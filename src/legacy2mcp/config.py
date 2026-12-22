@@ -1586,12 +1586,32 @@ class EdiAdapterSettings(BaseModel):
 # sub-component separators, every control character (segment terminator, MLLP
 # framing bytes and the rest), and lone surrogates, which UTF-8 cannot encode.
 _HL7_SEPARATORS = frozenset("|^~\\&")
-_HL7_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-# A field path as written in the HL7 standard: "PID-19" is field 19 of every PID segment.
-_HL7_FIELD_PATH = re.compile(r"^[A-Z][A-Z0-9]{2}-[1-9][0-9]{0,2}$")
+_HL7_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+# The segments HL7 v2.1 to v2.8 define, except ADD: it continues the segment
+# before it, so its field numbers say nothing about what the fields hold.
+_HL7_STANDARD_SEGMENTS = frozenset(
+    """
+    ABS ACC ADJ AFF AIG AIL AIP AIS AL1 APR ARQ ARV AUT BHS BLC BLG BPO BPX BTS BTX BUI
+    CDM CDO CER CM0 CM1 CM2 CNS CON CSP CSR CSS CTD CTI DB1 DG1 DMI DON DPS DRG DSC DSP
+    ECD ECR EDU EQL EQP EQU ERQ ERR EVN FAC FHS FT1 FTS GOL GP1 GP2 GT1 IAM IAR IIM ILT
+    IN1 IN2 IN3 INV IPC IPR ISD ITM IVC IVT LAN LCC LCH LDP LOC LRL MCP MFA MFE MFI MRG
+    MSA MSH NCK NDS NK1 NPU NSC NST NTE OBR OBX ODS ODT OM1 OM2 OM3 OM4 OM5 OM6 OM7 OMC
+    ORC ORG ORO OVR PAC PCE PCR PD1 PDA PDC PEO PES PID PKG PM1 PMT PR1 PRA PRB PRC PRD
+    PRT PSG PSH PSL PSS PTH PV1 PV2 PYE QAK QID QPD QRD QRF QRI RCP RDF RDT REL RF1 RFI
+    RGS RMI ROL RQ1 RQD RX1 RXA RXC RXD RXE RXG RXO RXR RXV SAC SCD SCH SCP SDD SFT SGH
+    SGT SHP SID SLT SPM SPR STF STZ TCC TCD TQ1 TQ2 TXA UAC UB1 UB2 URD URS VAR VND VTQ
+    """.split()
+)
+_HL7_SITE_SEGMENT = re.compile(r"Z[A-Z0-9]{2}")
+_HL7_FIELD_NUMBER = re.compile(r"[1-9][0-9]{0,2}")
 # The fields the standard defines as a social security number: the patient's,
 # next of kin's, guarantor's and insured's.
 HL7_SSN_FIELDS = frozenset({"PID-19", "NK1-37", "GT1-12", "IN2-2"})
+
+
+def is_hl7_segment_name(name: str) -> bool:
+    """Whether ``name`` is a standard segment or a site-defined one (Z..)."""
+    return name in _HL7_STANDARD_SEGMENTS or _HL7_SITE_SEGMENT.fullmatch(name) is not None
 
 
 def hl7_unsafe_character(text: str, *, allow_components: bool = False) -> str | None:
@@ -1634,7 +1654,7 @@ class Hl7QueryParamSettings(BaseModel):
     @field_validator("name")
     @classmethod
     def _valid_name(cls, value: str) -> str:
-        if not _HL7_NAME.match(value) or value == "limit":
+        if not _HL7_NAME.fullmatch(value) or value == "limit":
             raise ValueError(
                 "parameter names must start with a letter, use letters, digits and '_', "
                 "and cannot be 'limit' (reserved for the row cap)."
@@ -1677,7 +1697,7 @@ class Hl7QuerySettings(BaseModel):
     @field_validator("name")
     @classmethod
     def _valid_name(cls, value: str) -> str:
-        if not _HL7_NAME.match(value):
+        if not _HL7_NAME.fullmatch(value):
             raise ValueError(
                 "query names must start with a letter and use letters, digits and '_'."
             )
@@ -1735,7 +1755,8 @@ class Hl7AdapterSettings(BaseModel):
     # there is no write tool to turn on.
     allow_write_operations: bool = False
     timeout_seconds: float = Field(default=10.0, gt=0, le=600)
-    # Largest MLLP response (and largest message to parse), in bytes.
+    # Largest MLLP response (and largest message to parse), in bytes. Parsing
+    # can take several hundred times that in memory.
     max_response_bytes: int = Field(default=1_048_576, ge=1024)
     # Segments returned per message; the rest are counted and flagged.
     max_segments: int = Field(default=500, ge=1)
@@ -1766,7 +1787,7 @@ class Hl7AdapterSettings(BaseModel):
         # One colon is a port left in the host; an IPv6 address has at least two.
         if (
             not stripped
-            or any(c.isspace() or c in "/@?#" for c in stripped)
+            or any(c.isspace() or c in "/@?#[]" for c in stripped)
             or stripped.count(":") == 1
         ):
             raise ValueError("host must be a bare host name or IP address, without the port.")
@@ -1787,7 +1808,8 @@ class Hl7AdapterSettings(BaseModel):
     def _valid_mask_fields(cls, value: list[str]) -> list[str]:
         for path in value:
             # A typo that masked nothing would expose the field it meant to hide.
-            if not _HL7_FIELD_PATH.fullmatch(path):
+            segment, _, number = path.partition("-")
+            if not is_hl7_segment_name(segment) or not _HL7_FIELD_NUMBER.fullmatch(number):
                 raise ValueError(f"'{path}' is not a field path such as 'PID-19'.")
         return value
 

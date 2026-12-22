@@ -42,12 +42,12 @@ def redact_arguments(
 
     Only a value named in ``loggable`` is kept, and only when it fits its own
     schema: calls are logged before validation, so a caller could otherwise put
-    anything there. Every other value is replaced, and so is the name of an
-    argument the tool never declared, since the caller made that up too."""
+    anything there. Every other value is replaced. Arguments the tool never
+    declared are only counted, since the caller made up their names too."""
     properties = input_schema.get("properties", {})
 
     def shown(name: str, value: Any) -> Any:
-        if name not in loggable or name not in properties:
+        if name not in loggable:
             return REDACTED
         try:
             jsonschema.validate(instance=value, schema=properties[name])
@@ -55,10 +55,10 @@ def redact_arguments(
             return REDACTED
         return value
 
-    return {
-        name if name in properties else UNDECLARED: shown(name, value)
-        for name, value in arguments.items()
-    }
+    logged = {name: shown(name, value) for name, value in arguments.items() if name in properties}
+    if len(logged) < len(arguments):
+        logged[UNDECLARED] = len(arguments) - len(logged)
+    return logged
 
 
 class AuditLogger:

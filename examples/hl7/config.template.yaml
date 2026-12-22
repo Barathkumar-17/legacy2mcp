@@ -57,7 +57,7 @@ adapters:
           message_structure: QBP_Q21
           query_name: "PATIENT_LOOKUP"       # QPD-1, as your endpoint names it
           max_rows: 20                        # upper bound for the `limit` argument
-          description: Find patients by medical record number or family name.
+          description: Find a patient by medical record number, optionally with the family name.
           params:
             - name: patient_id
               field: 3                        # QPD-3

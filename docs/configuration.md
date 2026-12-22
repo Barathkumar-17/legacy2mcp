@@ -1325,7 +1325,9 @@ never quotes the message. `NF` (no data found) is an empty result, not an error:
 exchange apart from the DNS lookup, so a reply whose MLLP end block never arrives
 also times out. A message that mixes line feeds with carriage-return segment ends, or
 has a line that starts with neither a standard segment name nor a `Z` one, is refused,
-because masking could not be applied to it reliably.
+because masking could not be applied to it reliably. So is one with an `ADD` segment,
+which continues the segment before it. `truncated` is true when `max_segments` cut the
+reply short or the endpoint says it holds more (`DSC-1`); the rest is not fetched.
 
 **TLS.** With `tls: true` the server's certificate and host name are always checked,
 against the system CAs or the bundle whose path is in the variable named by
@@ -1344,7 +1346,7 @@ allowed, but `legacy2mcp inspect` and `run` warn that patient data is sent unenc
 | `adapters[].config.tls_client_cert_env` / `.tls_client_key_env` | unset | `tls: true` only: env vars holding a client certificate and unencrypted key path for mutual TLS; set both or neither |
 | `adapters[].config.allow_write_operations` | `false` | accepted for consistency; v1 has no write tool |
 | `adapters[].config.timeout_seconds` | `10` | time limit for one whole query: connect, TLS handshake, send and complete reply; at most `600` |
-| `adapters[].config.max_response_bytes` | `1048576` | largest reply (and largest message `parse_message` accepts) |
+| `adapters[].config.max_response_bytes` | `1048576` | largest reply, in bytes (and largest message `parse_message` accepts); parsing can use several hundred times that in memory, so lower it if your replies are small |
 | `adapters[].config.max_segments` | `500` | segments returned per message; the rest are counted and `truncated` is set |
 | `adapters[].config.enable_parse_tool` | `true` | offer `parse_message` |
 | `adapters[].config.mask_fields` | `[]` | more fields to return as `[masked]`, e.g. `[PID-11, PID-13]` |

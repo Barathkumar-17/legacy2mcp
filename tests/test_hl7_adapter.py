@@ -7,6 +7,7 @@ import datetime
 import ipaddress
 import json
 import logging
+import socket
 import ssl
 import subprocess
 import sys
@@ -91,6 +92,7 @@ def test_discover_tools_are_closed_read_only_and_allowlisted():
     assert patient["required"] == ["patient_id"]
     assert patient["properties"]["limit"]["maximum"] == 5
     assert patient["properties"]["patient_id"]["maxLength"] == 64
+    assert patient["properties"]["patient_id"]["pattern"] == "^(?:[A-Z0-9-]+)$"
     assert tools["hl7_query_patient"].metadata["audit_log_arguments"] == ["limit"]
     assert tools["hl7_parse_message"].metadata["audit_log_arguments"] == []
 
@@ -126,12 +128,21 @@ def test_parse_tool_can_be_turned_off_and_redaction_too():
         {"params": [{"name": "a", "field": 3}, {"name": "a", "field": 4}]},
         {"params": [{"name": "a", "field": 3, "pattern": "("}]},
         {"params": [{"name": "a", "field": 3, "pattern": "a)|(?:b"}]},
+        {"params": [{"name": "a\n", "field": 3}]},
+        {"name": "patient\n"},
         {"surprise": True},
     ],
 )
 def test_query_settings_reject_unsafe_shapes(bad):
     with pytest.raises(ValidationError):
         _settings(queries=[{**QBP_QUERY, **bad}])
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="only a deprecation warning before 3.11")
+def test_pattern_that_would_break_the_tool_schema_is_refused():
+    param = {"name": "a", "field": 3, "pattern": "(?i)abc"}
+    with pytest.raises(ValidationError, match="not a valid regular expression"):
+        _settings(queries=[{**QBP_QUERY, "params": [param]}])
 
 
 @pytest.mark.parametrize(
@@ -157,6 +168,7 @@ def test_qry_parameters_must_use_free_qrd_fields(bad):
         {"host": "http://emr.example"},
         {"host": "emr host"},
         {"host": "emr.example:2575"},
+        {"host": "[::1]:2575"},
         {"timeout_seconds": float("inf")},
         {"timeout_seconds": 601},
         {"port": 0},
@@ -273,7 +285,7 @@ def test_large_answers_are_cut_at_max_segments():
 
 @pytest.mark.parametrize(
     "bad_value",
-    ["A|B", "A^B", "A~B", "A\\B", "A&B", "A\rPID|1", "A\nB", "A\x0bB", "A\x1cB", "A\x00B", "A\ud800"],
+    ["A|B", "A^B", "A~B", "A\\B", "A&B", "A\rPID|1", "A\nB", "A\x0bB", "A\x1cB", "A\x00B", "A\x85B", "A\ud800"],
 )
 def test_values_with_hl7_syntax_never_reach_the_wire(bad_value):
     with FakeMllpEndpoint(_answering()) as endpoint:
@@ -289,7 +301,7 @@ def test_adapter_rechecks_pattern_length_and_required_itself():
     with FakeMllpEndpoint(_answering()) as endpoint:
         adapter = Hl7Adapter("hl7", _settings(endpoint))
         adapter.discover_tools()
-        for arguments in ({"patient_id": "lowercase"}, {"patient_id": "A" * 65}, {},
+        for arguments in ({"patient_id": "lowercase"}, {"patient_id": "GOOD bad"}, {"patient_id": "A" * 65}, {},
                           {"patient_id": ""}, {"patient_id": 5}):
             with pytest.raises(AdapterError):
                 _call(adapter, "hl7_query_patient", arguments)
@@ -323,6 +335,7 @@ def test_unknown_tool_is_an_adapter_error():
         (lambda r: rsp_k22(r.replace("QPD|", "QPD|"), []).replace(b"|NF", b"|AE"), "query status AE"),
         (lambda r: frame("MSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\rMSA|AA|OTHER\r"), "control id"),
         (lambda r: frame(f"MSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\rPID|1||{PATIENT}\r"), "no MSA"),
+        (lambda r: rsp_k22(r, [(PATIENT, NAME)]).replace(b"\rQAK", b"\rMSA|AE|X\rQAK"), "more than one MSA"),
         (lambda r: frame(f"MSH|^~\\&|E|H|L|L|2026||ACK|1|P|2.5\rMSA||{field(r, 'MSH', 10)}\r"),
          "no valid acknowledgement code"),
         (lambda r: frame(f"MSH|^~\\&|E|H|L|L|2026||ACK|1|P|2.5\rMSA|ZZ|{field(r, 'MSH', 10)}\r"),
@@ -381,6 +394,47 @@ def test_reply_without_an_end_block_times_out(end):
         finally:
             release.set()
     assert PATIENT not in str(err.value)
+
+
+def test_a_continued_reply_is_flagged_as_truncated():
+    def responder(request):
+        return rsp_k22(request, [(PATIENT, NAME)]).replace(b"\x1c", b"DSC|NEXT-PAGE|I\r\x1c")
+
+    with FakeMllpEndpoint(responder) as endpoint:
+        result = _call(Hl7Adapter("hl7", _settings(endpoint)), "hl7_query_patient",
+                       {"patient_id": PATIENT})
+    assert result["truncated"] is True and result["segment_count"] == len(result["segments"])
+
+
+def _resolve_to(monkeypatch, *addresses):
+    found = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", address) for address in addresses]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: found)
+
+
+def test_every_address_of_a_host_shares_one_timeout(monkeypatch):
+    _resolve_to(monkeypatch, *[("192.0.2.1", 1)] * 4)
+    limits = []
+
+    def stall(self, address):
+        limits.append(self.gettimeout())
+        time.sleep(self.gettimeout())
+        raise TimeoutError
+
+    monkeypatch.setattr(socket.socket, "connect", stall)
+    with pytest.raises(AdapterError, match="did not answer in time"):
+        _call(Hl7Adapter("hl7", _settings(host="emr.example", timeout_seconds=0.2)),
+              "hl7_query_patient", {"patient_id": PATIENT})
+    assert sum(limits) <= 0.2
+
+
+def test_the_next_address_is_tried_when_one_refuses(monkeypatch):
+    with FakeMllpEndpoint(_answering()) as closed:
+        refused = (closed.host, closed.port)
+    with FakeMllpEndpoint(_answering()) as endpoint:
+        _resolve_to(monkeypatch, refused, (endpoint.host, endpoint.port))
+        result = _call(Hl7Adapter("hl7", _settings(host="emr.example")), "hl7_query_patient",
+                       {"patient_id": PATIENT})
+    assert result["acknowledgement_code"] == "AA"
 
 
 def test_slow_reply_cannot_outlast_the_timeout():
@@ -667,7 +721,22 @@ def test_parse_message_respects_size_limit_and_never_connects():
     adapter = Hl7Adapter("hl7", _settings(port=1, max_response_bytes=1024))
     with pytest.raises(AdapterError, match="max_response_bytes"):
         _call(adapter, "hl7_parse_message", {"message": MESSAGE + "NTE|" + "x" * 2000})
+    with pytest.raises(AdapterError, match="max_response_bytes"):  # bytes, not characters
+        _call(adapter, "hl7_parse_message", {"message": MESSAGE + "NTE|" + "\u00e9" * 600})
     assert _call(adapter, "hl7_parse_message", {"message": MESSAGE})["segment_count"] == 3
+
+
+def test_parsing_does_not_run_on_the_event_loop(monkeypatch):
+    threads = []
+    parse = Hl7Adapter._parse_message
+
+    def spy(self, text):
+        threads.append(threading.current_thread())
+        return parse(self, text)
+
+    monkeypatch.setattr(Hl7Adapter, "_parse_message", spy)
+    _call(Hl7Adapter("hl7", _settings()), "hl7_parse_message", {"message": MESSAGE})
+    assert threads and threads[0] is not threading.current_thread()
 
 
 # -- masking ---------------------------------------------------------------------
@@ -743,6 +812,8 @@ def test_query_results_are_masked():
         SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\rUSA|").replace("\r", "\n"),
         # A second header with other separators: the PID after it is not split.
         MESSAGE + SENSITIVE_MESSAGE.replace("|", "#"),
+        # ADD continues the segment before it, so its fields can't be told apart.
+        MESSAGE + _segment_text("ADD", {19: SSN}),
         SENSITIVE_MESSAGE.replace("PID|", " PID|"),
         SENSITIVE_MESSAGE.replace("PID|", "pid|"),
     ],
@@ -758,7 +829,7 @@ def test_site_defined_segments_are_accepted():
     assert fields["ZPD"]["2"] == "local"
 
 
-@pytest.mark.parametrize("path", ["PID", "PID-0", "pid-19", "PID.19", "PID-19.1", "PID-19\n", ""])
+@pytest.mark.parametrize("path", ["PID", "PID-0", "pid-19", "PID.19", "PID-19.1", "PID-19\n", "PDI-11", "ADD-1", ""])
 def test_mask_fields_rejects_a_path_that_would_mask_nothing(path):
     with pytest.raises(ValidationError, match="not a field path"):
         _settings(mask_fields=[path])
@@ -830,10 +901,10 @@ def test_undeclared_arguments_are_redacted_too(tmp_path):
             asyncio.run(app._dispatch("hl7_query_patient",
                                       {"patient_id": PATIENT, "patient_name": "DOE"}))
         with pytest.raises(ValueError):  # the caller chose this name
-            asyncio.run(app._dispatch("hl7_query_patient", {"DOE-JANE": "x"}))
+            asyncio.run(app._dispatch("hl7_query_patient", {"DOE-JANE": "x", "DOE-JOHN": "x"}))
     events = _events(audit)
-    assert events[0]["arguments"] == {"patient_id": "[redacted]", "[undeclared]": "[redacted]"}
-    assert events[2]["arguments"] == {"[undeclared]": "[redacted]"}
+    assert events[0]["arguments"] == {"patient_id": "[redacted]", "[undeclared]": 1}
+    assert events[2]["arguments"] == {"[undeclared]": 2}
     assert "DOE" not in audit.read_text()
 
 
@@ -850,4 +921,23 @@ def test_redaction_can_be_turned_off(tmp_path):
     with FakeMllpEndpoint(_answering()) as endpoint:
         app, audit = _app(tmp_path, endpoint, redact_audit_arguments=False)
         asyncio.run(app._dispatch("hl7_query_patient", {"patient_id": PATIENT}))
-    assert _events(audit)[0]["arguments"] == {"patient_id": PATIENT}
+        with pytest.raises(ValueError):
+            asyncio.run(app._dispatch("hl7_query_patient", {"patient_id": "bad value"}))
+    events = _events(audit)
+    assert events[0]["arguments"] == {"patient_id": PATIENT}
+    assert "bad value" in events[3]["error"]  # like any other adapter's
+
+
+@pytest.mark.parametrize(("redact", "logged"), [(True, "KeyError"), (False, f"'{PATIENT}'")])
+def test_an_unexpected_error_is_audited_by_type_only_when_redacting(
+    tmp_path, monkeypatch, redact, logged
+):
+    async def fail(self, tool_name, arguments):
+        raise KeyError(arguments["patient_id"])
+
+    monkeypatch.setattr(Hl7Adapter, "invoke", fail)
+    with FakeMllpEndpoint(_answering()) as endpoint:
+        app, audit = _app(tmp_path, endpoint, redact_audit_arguments=redact)
+        with pytest.raises(KeyError):
+            asyncio.run(app._dispatch("hl7_query_patient", {"patient_id": PATIENT}))
+    assert _events(audit)[1]["error"] == f"Unexpected error: {logged}"

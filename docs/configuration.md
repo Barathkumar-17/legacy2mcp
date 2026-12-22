@@ -1056,6 +1056,87 @@ hold a client certificate and key for mutual TLS. A template lives at
 [`examples/mqtt/config.template.yaml`](../examples/mqtt/config.template.yaml); see
 [security.md](security.md#mqtt-adapter) for what a call does on the broker.
 
+## Point it at a gRPC service
+
+```bash
+pip install "legacy2mcp[grpc]"   # adds grpcio, grpcio-reflection and protobuf
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: banking
+    type: grpc
+    config:
+      target: "banking.example.com:443"   # host:port, no URL scheme
+      # descriptor_set: ./banking.protoset   # omit to use server reflection
+      token_env: BANKING_GRPC_TOKEN         # bearer token, never in the YAML
+      timeout_seconds: 15
+      max_response_bytes: 4194304           # 4 MiB
+      allow_write_operations: false
+      operations:                           # only these methods can become tools
+        - service: banking.AccountService
+          method: GetAccount
+        - service: banking.AccountService
+          method: AccountSummary
+          read_only: true                   # a read without a read verb
+        - service: banking.AccountService
+          method: GetAndResetBalance
+          write: true                       # a write despite its Get prefix
+```
+
+Each listed unary method that passes the write gate becomes one tool, such as
+**`banking_GetAccount`**. Arguments use the request fields' protobuf JSON names
+(lowerCamelCase or a custom `json_name`). Every object is closed with
+`additionalProperties: false`.
+
+```text
+banking_GetAccount {"accountId": "A-1"}
+-> {"accountId": "A-1", "balanceCents": "1250", "status": "ACTIVE"}
+```
+
+Values follow protobuf's JSON mapping: 64-bit integers are decimal strings, enums
+are value names, `bytes` is base64, and map keys are strings (integer keys in
+canonical decimal form). At most one member of a `oneof` may be set. Responses
+use the same mapping and include default values for fields without presence.
+Unset optional fields can be absent. Responses can include well-known types
+such as `Timestamp`.
+
+For **exposed methods**, startup fails if the request contains recursive
+messages, groups or well-known types other than `google.protobuf.Empty`.
+The error names the method. Hidden writes skip request schema generation.
+
+**Where the message types come from.** With `descriptor_set`, they come from a
+`FileDescriptorSet` built with
+`protoc --include_imports --descriptor_set_out=banking.protoset banking.proto`;
+a relative path is resolved against the config file's folder. Without it, they
+come from the server's reflection service (`grpc.reflection.v1alpha`), fetched
+once at startup within `timeout_seconds` in total. A server without reflection
+gives a startup error that says to set `descriptor_set`. Either way, each listed
+service and method must exist and be unary, or startup fails; streaming methods
+aren't supported.
+
+**Reads and writes.** A method is a read when its name starts with a read verb as
+a whole word: `Get`, `List`, `Read`, `Fetch`, `Find`, `Search` or `Describe`,
+followed by an uppercase letter, a digit, `_` or nothing (`GetAccount`,
+`get_account` and `Get` are reads; `Getaway`, `Listen` and `Fetcher` are not).
+Anything else is a write, and a write's tool exists only with
+`allow_write_operations: true`. Two per-operation overrides change this:
+`write: true` makes a read-named method a write, and `read_only: true` makes any
+method a read and so **exposes it without the write gate**. Review a `read_only`
+entry as you would a write; see [security.md](security.md#grpc-adapter). Setting
+both on one operation is a config error.
+
+**Transport.** TLS is the default, verified against the system roots or the PEM
+bundle whose path is in the variable named by `ca_bundle_env`. Plaintext needs
+`insecure: true`, logs a warning at startup, and can't be combined with
+`token_env`. The token is sent as `authorization: Bearer <token>` on reflection
+and on every call. Calls are never retried, by the adapter or by gRPC itself.
+
+A template lives at [`examples/grpc/config.template.yaml`](../examples/grpc/config.template.yaml).
+Tool names don't include the service, so two listed operations with the same
+method name are a config error.
+
 ## Point it at a GraphQL API
 
 ```bash
@@ -1385,7 +1466,7 @@ Rhapsody, Cloverleaf or any other). See
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, or `hl7` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, `hl7`, or `grpc` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -1589,6 +1670,23 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.collections[].fields[].type` | `string` | `string`, `integer`, `number`, `boolean`, `objectid`, or `datetime` |
 | `adapters[].config.collections[].fields[].filter` | `none` | `none`, `equality` (one argument), or `range` (`<name>_gte` / `<name>_lte`; `integer`, `number` and `datetime` only) |
 | `adapters[].config.collections[].fields[].description` | empty | shown on the filter arguments |
+
+**gRPC adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.target` | — | `host:port` with no URL scheme (DNS name, IPv4, or bracketed IPv6) |
+| `adapters[].config.descriptor_set` | none (server reflection) | path to a `FileDescriptorSet` built with `protoc --include_imports`; a relative path resolves against the config file's folder |
+| `adapters[].config.insecure` | `false` | use a plaintext channel (logs a warning); can't be combined with `token_env` |
+| `adapters[].config.token_env` | none | env var holding a bearer token, sent on reflection and every call |
+| `adapters[].config.ca_bundle_env` | none (system roots) | env var holding the path of a PEM CA bundle used to verify the server |
+| `adapters[].config.timeout_seconds` | `15` | deadline for each call, and for all of reflection together; more than 0, at most 300 |
+| `adapters[].config.max_response_bytes` | `4194304` (4 MiB) | largest response (or reflection answer) accepted; 1 to 67108864 (64 MiB) |
+| `adapters[].config.allow_write_operations` | `false` | expose methods classified as writes |
+| `adapters[].config.operations[].service` | — | fully qualified service name, e.g. `banking.AccountService` |
+| `adapters[].config.operations[].method` | — | a unary method of that service; the tool is `<adapter_id>_<method>`, so method names must be unique |
+| `adapters[].config.operations[].read_only` | `false` | treat as a read even without a read verb; bypasses the write gate |
+| `adapters[].config.operations[].write` | `false` | treat as a write even with a read verb; can't be combined with `read_only` |
 
 **EDI adapter config:**
 

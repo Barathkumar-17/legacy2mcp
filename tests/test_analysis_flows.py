@@ -563,6 +563,69 @@ def test_argparse_params_survive_handler_resolution(tmp_path):
     assert (ep.handler, [p.name for p in ep.params]) == ("commands.py::export", ["path"])
 
 
+def test_commands_on_different_groups_get_their_own_flow_ids(tmp_path):
+    (tmp_path / "cli.py").write_text(textwrap.dedent("""
+        import click
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps_cli():
+            pass
+
+        @cli.group("secrets")
+        def secrets_cli():
+            pass
+
+        @apps_cli.command(name="list")
+        def list_apps():
+            pass
+
+        @secrets_cli.command(name="list")
+        def list_secrets():
+            pass
+    """))
+    a = run_analysis(tmp_path)
+    assert sorted((f.id, f.name) for f in a.flows) == [
+        ("cli-apps-list", "cli apps list"),
+        ("cli-secrets-list", "cli secrets list"),
+    ]
+
+
+def test_group_renamed_in_another_file_keeps_its_same_file_name(tmp_path):
+    # Only same-file groups are read for now (#184): the add_command in
+    # main.py is not followed yet. The cross-file PR decides what this becomes.
+    (tmp_path / "cli.py").write_text(textwrap.dedent("""
+        import click
+
+        @click.group()
+        def cli():
+            pass
+
+        @cli.group("apps")
+        def apps_cli():
+            pass
+
+        @apps_cli.command(name="list")
+        def list_apps():
+            pass
+    """))
+    (tmp_path / "main.py").write_text(textwrap.dedent("""
+        import click
+        from cli import apps_cli
+
+        @click.group()
+        def root():
+            pass
+
+        root.add_command(apps_cli, "x")
+    """))
+    a = run_analysis(tmp_path)
+    assert [(f.id, f.name) for f in a.flows] == [("cli-apps-list", "cli apps list")]
+
+
 def _nest_project(tmp_path, exclude: str):
     _write(tmp_path, {
         "src/main.ts": f"""

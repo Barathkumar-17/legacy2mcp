@@ -67,6 +67,10 @@ dev = [
     # cryptography issues the throwaway certificates for its TLS tests.
     "hl7>=0.4.5,<1",
     "cryptography>=42",
+    # The gRPC adapter's tests run against an in-process grpc.server.
+    "grpcio>=1.86.1,<2",
+    "grpcio-reflection>=1.86.1,<2",
+    "protobuf>=7.35.1,<8",
 ]
 # `legacy2mcp analyze` (whole-codebase analysis). Kept out of the core install
 # so the SOAP/DB/REST server path stays as light as it is today. Python is
@@ -135,6 +139,9 @@ elasticsearch = ["elasticsearch>=8,<10"]
 opensearch = ["opensearch-py>=2,<4"]
 # MongoDB adapter driver, imported lazily when a find tool is first called.
 mongodb = ["pymongo>=4.6,<5"]
+# gRPC adapter: grpcio for calls, protobuf for descriptors and the JSON
+# mapping, grpcio-reflection for server reflection. Imported lazily.
+grpc = ["grpcio>=1.86.1,<2", "grpcio-reflection>=1.86.1,<2", "protobuf>=7.35.1,<8"]
 # `legacy2mcp init`'s AI assist and `analyze --provider openai` are plain
 # HTTP calls via `requests` (already core). `analyze --provider anthropic`
 # uses the official Anthropic SDK, installed only with this extra.

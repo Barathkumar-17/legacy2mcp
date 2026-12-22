@@ -68,6 +68,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   only when its target action is an auth check, and `:Action` alone is a
   callable rather than a route. Nothing in the scanned repo is executed and no
   Perl toolchain is needed.
+- **gRPC adapter** (#117): `type: grpc` turns each allowed unary RPC
+  into one tool, `<adapter_id>_<method>`, whose input schema is built from the
+  request message (protobuf JSON names, closed objects, enums, repeated and
+  nested fields, typed map keys, at most one member per `oneof`). Message types come
+  from a `FileDescriptorSet` (`descriptor_set`, relative paths resolved against
+  the config file) or from server reflection (`grpc.reflection.v1alpha`), loaded
+  into an isolated descriptor pool. Methods without a read verb are writes,
+  hidden unless `allow_write_operations: true`; per-operation `write: true` and
+  `read_only: true` overrides. TLS by default with an optional CA bundle and
+  bearer token from environment variables; plaintext needs `insecure: true` and
+  can't carry a token. Each call has a `timeout_seconds` deadline, responses are
+  capped by `max_response_bytes`, retries are off, and backend error details are
+  never returned or logged. Streaming RPCs, mutual TLS and `init --grpc-target`
+  are not included. Install with `pip install "legacy2mcp[grpc]"`.
+
+### Fixed
+- **`analyze` names click and typer commands with their group** (#184):
+  a command on `@cli.group("apps")` is now reported as `cli apps list`
+  instead of `cli list`, nested groups add every level (`cli hosting apps
+  list`), and typer sub-apps added with `app.add_typer(sub, name="apps")` or
+  `typer.Typer(name="apps")` do the same. Commands on two groups usually no
+  longer share a name or need a `-2` flow id. Where the group's name can't
+  be known for sure from the file, its commands keep today's `cli <name>`: a
+  name from a variable or `**kwargs`, a module-level name bound more than
+  once, a group attached by hand (`add_command`, a loop, `commands=[...]`),
+  a group that a same-named sibling may replace, a group whose parent isn't
+  a decorated group or typer app in the file (an imported `cli`,
+  `click.Group()`), a group named from a function that a non-click decorator
+  wraps, or a name that click or typer versions spell differently (a
+  function ending in `_cmd`, `_command`, `_group` or `_grp`). A file that
+  uses `.commands` or `.registered_groups` (or `setattr` on them or on a
+  name), a star import, the call form `cli.command("x")(fn)`, a `**` splat
+  or a `cls=` alias in a group call, a `group_class` that isn't a class in
+  the file, or defines a group class with its own `__init__`,
+  `command`/`group` method, `self.name` or renaming `add_command`, keeps
+  today's names for all its groups. Only one file is read for now: a group
+  that another file re-attaches or renames keeps the name it has in its own
+  file. Flow ids for grouped commands change; re-export selections after
+  re-running `analyze`.
 
 ## [0.10.0] - 2026-12-21
 

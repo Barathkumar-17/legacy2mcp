@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Read-only HL7 v2 (MLLP) adapter**: `type: hl7` gives each allowlisted QBP or QRY
+  query under `queries:` a `query_<name>` tool that sends one query message to the
+  configured endpoint and returns the reply as parsed segments, plus a
+  `parse_message` tool for HL7 text the caller already holds. The model supplies
+  only parameter values, one per field, and a value with an HL7 separator or
+  control character is refused. ADT, ORM and every other message type are rejected
+  at config load, so v1 sends nothing that changes data. Replies are bounded
+  (time, bytes, segments), and a reply that rejects the query (`AE`/`AR`/`CE`/`CR`
+  acknowledgement, `AE`/`AR` query status), has no valid MSA or answers another
+  message raises an `AdapterError` that never quotes message content; "no data
+  found" (`NF`) is an empty result. Social security number fields (`PID-19`,
+  `NK1-37`, `GT1-12`, `IN2-2`) are returned as `[masked]` by default (`mask_ssn`),
+  and `mask_fields` adds others by path, such as `PID-11`; every other field is
+  visible to the AI client. `tls: true` verifies the server, with the CA bundle and
+  optional client certificate and key paths read from environment variables; plain
+  TCP is allowed, with a warning in `inspect` and `run`. Tools treat
+  their arguments as PHI: the audit log keeps argument names but not values, apart
+  from `limit` (`redact_audit_arguments`, on by default), through a new
+  `audit_log_arguments` tool-metadata hook any adapter can use: it names the only
+  values that may be logged, and only while they fit the tool's schema. The `hl7`
+  parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
+  fake MLLP endpoint only, not a real HL7 engine (Mirth, Rhapsody, Cloverleaf).
 - **MQTT adapter** (#110): a new `type: mqtt` adapter for telemetry. Each
   topic listed in config gets a read-only `latest_<topic>` tool, which
   connects with a clean session, subscribes, returns the retained value or up

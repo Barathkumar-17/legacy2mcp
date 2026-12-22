@@ -14,6 +14,10 @@ dependencies and configuration surface this MVP doesn't need yet.
 bearer token the HTTP request carried (see http_auth.py). It is "unknown"
 when no role applies, which is every call when no `authorization` block
 is configured.
+
+A tool that handles sensitive values has its arguments passed through
+`redact_arguments` first. The HL7 adapter uses this for patient identifiers
+and whole messages.
 """
 
 from __future__ import annotations
@@ -21,8 +25,40 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
+
+import jsonschema
+
+REDACTED = "[redacted]"
+UNDECLARED = "[undeclared]"
+
+
+def redact_arguments(
+    arguments: dict[str, Any], input_schema: dict[str, Any], loggable: Collection[str]
+) -> dict[str, Any]:
+    """What may be logged of a call to a tool that handles sensitive values.
+
+    Only a value named in ``loggable`` is kept, and only when it fits its own
+    schema: calls are logged before validation, so a caller could otherwise put
+    anything there. Every other value is replaced. Arguments the tool never
+    declared are only counted, since the caller made up their names too."""
+    properties = input_schema.get("properties", {})
+
+    def shown(name: str, value: Any) -> Any:
+        if name not in loggable:
+            return REDACTED
+        try:
+            jsonschema.validate(instance=value, schema=properties[name])
+        except jsonschema.ValidationError:
+            return REDACTED
+        return value
+
+    logged = {name: shown(name, value) for name, value in arguments.items() if name in properties}
+    if len(logged) < len(arguments):
+        logged[UNDECLARED] = len(arguments) - len(logged)
+    return logged
 
 
 class AuditLogger:

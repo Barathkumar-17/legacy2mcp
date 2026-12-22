@@ -378,6 +378,75 @@ and nothing else.
   a stack trace, and every call is audit-logged by the server core like any other
   adapter's.
 
+## HL7 v2 (MLLP) adapter
+
+The `hl7` adapter sends allowlisted query messages to an MLLP endpoint and parses
+what comes back. Everything it handles is protected health information (PHI).
+
+1. **Read-only, and no way to send anything else.** Only the query message types
+   QBP and QRY can be configured; ADT, ORM and every other type is rejected when
+   the config loads. A query message asks for data and changes nothing on the
+   receiving system. v1 has no write tool, so `allow_write_operations` is
+   accepted but turns nothing on. A write would be a new tool behind that flag
+   *and* its own allowlist entry.
+2. **The model never writes message text.** Each query is a fixed template from
+   config. The model supplies parameter values only, one per field, and a value
+   containing an HL7 separator (`| ^ ~ \ &`) or a control character (including
+   the segment terminator and the MLLP framing bytes) is refused, so a value
+   cannot add a field, segment or second message. The adapter checks this again
+   where the message is built, after the schema check, and a parameter's
+   `pattern` must match the whole value.
+3. **The endpoint is the one in config.** Each call opens one connection to
+   `host:port`, sends one message, reads one reply and closes. The reply must
+   carry an MSA segment accepting the query (`AA` or `CA`) with this query's
+   control id in MSA-2, so a reply without one, or to another message, is
+   refused rather than returned. The time for the whole exchange
+   (`timeout_seconds`) and the reply size (`max_response_bytes`) are bounded, and
+   segments returned are capped by `max_segments`. MLLP has no login, so there is
+   no credential to hold.
+4. **Encryption is opt-in, and its absence is loud.** MLLP is plaintext. With
+   `tls: true` the server's certificate and host name are verified before the query
+   is sent, and there is no setting to skip that. The paths of a private CA bundle
+   and of a client certificate and key come from environment variables. Without
+   TLS, `inspect` and `run` warn that patient data travels unencrypted: keep such a
+   link on a trusted network.
+5. **Masked fields, and everything else is visible.** The social security number
+   fields (`PID-19`, `NK1-37`, `GT1-12`, `IN2-2`) are returned as `[masked]` unless
+   `mask_ssn: false`, and `mask_fields` adds paths such as `PID-11`. **Every field
+   that is not masked is visible to the AI client**, and to the model and whatever
+   that client keeps: name, date of birth, address and results included, by default.
+   Masking goes by segment and field number, so text in which those cannot be
+   trusted is refused: line feeds mixed with carriage-return segment ends, or a
+   line that starts with neither a standard segment name nor a `Z` one, or an
+   `ADD` segment, which continues the one before it. That
+   catches most stray line breaks inside a segment, but not one where the rest of
+   the line happens to start with a valid segment name (or a `Z` word such as
+   `ZIP`).
+   It does not search values: a social security number sent somewhere
+   else, such as an `SS` identifier in `PID-3`, free text in `NTE-3`, or a query
+   parameter the reply repeats in `QPD`, is not recognised, so mask those fields
+   if your system does that.
+6. **Audit log.** The server logs each call's tool, identity, time and outcome.
+   By default (`redact_audit_arguments: true`) the argument *names* are logged and
+   the *values* are replaced with `[redacted]`: patient identifiers in a query,
+   and the whole message given to `parse_message`. Only a valid
+   `limit` is logged as-is. The call is logged before the schema check rejects it,
+   so a `limit` that is not one is redacted, and arguments the tool does not
+   declare are only counted, under `[undeclared]`. A schema-validation failure is
+   logged without the message text, which would quote the value. Error messages
+   never contain message content. With `redact_audit_arguments: false` the
+   values are logged as-is, like any other adapter.
+7. **What is not covered.** The audit log is still an unencrypted local file, so
+   keep it access-controlled. The tests use a fake MLLP endpoint: no real HL7
+   engine (Mirth, Rhapsody, Cloverleaf or any other) has been tested, so try it
+   against a test system of your own first. Replies must be
+   valid UTF-8: anything else fails with an error rather than being returned with
+   altered text, so an endpoint using another character set in MSH-18 is not
+   supported. Query messages go out as UTF-8 with MSH-18 left empty, which a
+   receiver may read as ASCII: give a parameter a `pattern` such as
+   `[A-Za-z0-9 -]+` when the endpoint expects plain ASCII. An encrypted client
+   key is not supported.
+
 ## GraphQL adapter
 
 1. **The LLM never sends query text.** Each operation under `operations:`
@@ -745,7 +814,8 @@ allow/deny glob patterns, for every caller or per role (see
   Timestamp, but it does not encrypt either message. The UsernameToken itself
   is not included in the signed references in this slice.
 - **No encryption at rest for the audit log.** It's a plain JSONL
-  file; arguments (which may include business data) are logged as-is.
+  file; arguments (which may include business data) are logged as-is, except where
+  an adapter marks them sensitive (the HL7 adapter redacts by default).
   Point `security.audit.path` somewhere with appropriate file
   permissions, and don't point it at a WSDL whose arguments contain
   secrets you don't want written to disk.
@@ -759,7 +829,7 @@ allow/deny glob patterns, for every caller or per role (see
 - **The optional LLM-assist step sends only already-detected, ambiguous fragments — never your repo.** It only runs on the GitHub/source-code path of `legacy2mcp init`, only if you provide an API key, and only sends the specific route names/paths/params the static scan already flagged as ambiguous, not a dump of your source. Skip it entirely with `--scan-only`.
 - **`legacy2mcp discover` reads local files, except `--stored-procs` and `--webpage-url`.** Postman, OpenAPI, HAR, queue and `--html-file` sources never touch the network — they read a file you passed. `--stored-procs` connects to the DSN in the env var you named, the same way the `db` adapter does, only to read the procedure/function catalog. `--webpage-url` fetches the URL you passed and same-site pages linked from it, following HTTP redirects. No raw secret or sampled value is ever written into the resulting `contract.yaml` — see [docs/security.md](security.md).
 - **Secrets never live in `config.yaml`.** Passwords, DSNs, broker URLs, MQ user names and passwords, key repository paths and API tokens are all referenced by environment-variable name (`password_env`, `dsn_env`, `url_env`, `token_env`, `user_env`, `ssl_key_repository_env`) and read at runtime — the YAML stays safe to commit.
-- **The audit log stays local and is not encrypted at rest.** Every tool call is appended as one JSON line to `security.audit.path`. Arguments are logged as-is — there's no PII redaction; see [docs/security.md](security.md) for the full list of what the audit log does and doesn't do.
+- **The audit log stays local and is not encrypted at rest.** Every tool call is appended as one JSON line to `security.audit.path`. Arguments are logged as-is, except those a tool marks sensitive (the HL7 adapter does, by default; see [HL7 adapter](#hl7-v2-mllp-adapter)).
 
 ## Reporting a vulnerability
 

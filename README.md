@@ -260,7 +260,10 @@ See the [security model](docs/security.md).
 > [Configuration](docs/configuration.md#point-it-at-mqtt-telemetry). Redis
 > keys work the same way: allowlisted patterns, read-only by default, with
 > opt-in writes: see
-> [Configuration](docs/configuration.md#point-it-at-a-redis-key-space). A
+> [Configuration](docs/configuration.md#point-it-at-a-redis-key-space). HL7 v2
+> endpoints over MLLP get read-only tools for allowlisted QBP/QRY queries, with
+> social security numbers masked by default: see
+> [Configuration](docs/configuration.md#query-an-hl7-v2-mllp-endpoint). A
 > read-only [SAP RFC / BAPI adapter](docs/configuration.md#sap-rfc--bapi)
 > exposes explicitly allowlisted functions when you provide the NW RFC SDK
 > and a compatible `pyrfc` module.

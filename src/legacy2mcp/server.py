@@ -29,6 +29,7 @@ from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.edi_adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch_adapter import ElasticsearchAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
+from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
 from legacy2mcp.adapters.jms_adapter import JmsAdapter
 from legacy2mcp.adapters.mongodb_adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt_adapter import MqttAdapter
@@ -44,7 +45,7 @@ from legacy2mcp.capabilities import (
 )
 from legacy2mcp.config import LEGACY_TOKEN_LABEL, AdapterConfig, Legacy2McpConfig
 from legacy2mcp.http_auth import ROLE_STATE_KEY, BearerTokenMiddleware
-from legacy2mcp.security.audit import AuditLogger
+from legacy2mcp.security.audit import AuditLogger, redact_arguments
 from legacy2mcp.security.authorization import ToolPolicy, short_tool_name
 from legacy2mcp.security.validation import ValidationError, validate_arguments
 
@@ -79,6 +80,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return MongoAdapter(adapter_config.id, adapter_config.mongodb_settings())
     if adapter_config.type == "mqtt":
         return MqttAdapter(adapter_config.id, adapter_config.mqtt_settings())
+    if adapter_config.type == "hl7":
+        return Hl7Adapter(adapter_config.id, adapter_config.hl7_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 
@@ -305,7 +308,14 @@ class Legacy2McpApp:
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]
-        started_at = self.audit.log_call_start(name, arguments, identity=identity)
+        # A tool that handles sensitive values names the only arguments whose
+        # values may be logged; everything else is redacted.
+        loggable = tool_def.metadata.get("audit_log_arguments")
+        logged_arguments = (
+            arguments if loggable is None
+            else redact_arguments(arguments, tool_def.input_schema, loggable)
+        )
+        started_at = self.audit.log_call_start(name, logged_arguments, identity=identity)
 
         try:
             validate_arguments(arguments, tool_def.input_schema, name)
@@ -315,14 +325,19 @@ class Legacy2McpApp:
             else:
                 result = await adapter.invoke(name, arguments)
         except ValidationError as exc:
-            self.audit.log_call_error(name, started_at, str(exc), identity=identity)
+            # A schema message quotes the offending value, so a redacting tool
+            # logs only that validation failed.
+            logged = "Arguments failed schema validation." if loggable is not None else str(exc)
+            self.audit.log_call_error(name, started_at, logged, identity=identity)
             raise ValueError(str(exc)) from exc
         except AdapterError as exc:
             self.audit.log_call_error(name, started_at, str(exc), identity=identity)
             raise ValueError(str(exc)) from exc
-        except Exception as exc:  # pragma: no cover - defensive catch-all
+        except Exception as exc:  # defensive catch-all
+            # Any text could quote a value here, so a redacting tool logs only the type.
+            detail = type(exc).__name__ if loggable is not None else str(exc)
             self.audit.log_call_error(
-                name, started_at, f"Unexpected error: {exc}", identity=identity
+                name, started_at, f"Unexpected error: {detail}", identity=identity
             )
             raise
 

@@ -1,0 +1,83 @@
+# Read-only HL7 v2 (MLLP) template. Review docs/configuration.md first.
+#
+# Everything this adapter sends and returns is patient data (PHI), and every
+# field that is not masked below is visible to the AI client. Point it at a
+# test or interface-engine endpoint you are allowed to query, keep the audit
+# log somewhere access-controlled, and leave redact_audit_arguments on.
+#
+# The adapter is tested against a fake endpoint only, not a real HL7 engine
+# (Mirth, Rhapsody, Cloverleaf): try it on a test system first.
+#
+# Needs the hl7 parser:  pip install "legacy2mcp[hl7]"
+
+server:
+  name: hl7-query-tools
+
+adapters:
+  - id: hl7
+    type: hl7
+    config:
+      host: hl7-gateway.example.internal
+      port: 2575
+      # MLLP is plaintext, so `inspect` and `run` warn while this is false. Turn
+      # it on when the endpoint speaks TLS; its certificate is always verified.
+      tls: false
+      # With tls: true. Each names an env var holding a file path, never the path.
+      # tls_ca_file_env: HL7_CA_FILE            # CA bundle; default: system CAs
+      # tls_client_cert_env: HL7_CLIENT_CERT    # mutual TLS: set both or neither
+      # tls_client_key_env: HL7_CLIENT_KEY
+      # Covers the whole exchange, up to the end of the reply.
+      timeout_seconds: 10
+      max_response_bytes: 1048576
+      max_segments: 500
+      # v1 sends only the queries listed below, which change nothing on the
+      # other side. This flag has no write tool to enable yet.
+      allow_write_operations: false
+      # SSN fields (PID-19, NK1-37, GT1-12, IN2-2) come back as "[masked]".
+      mask_ssn: true
+      # More fields to mask, by path. PID-11 is the address, PID-13 the phone.
+      mask_fields: [PID-11, PID-13]
+      # Keep argument values (patient ids, pasted messages) out of the audit log.
+      redact_audit_arguments: true
+      # parse_message parses text you already hold; it makes no network call.
+      enable_parse_tool: true
+      # MSH-3..6 of the queries sent.
+      sending_application: LEGACY2MCP
+      sending_facility: LEGACY2MCP
+      receiving_application: ""
+      receiving_facility: ""
+      hl7_version: "2.5"
+      queries:
+        # A QBP query your endpoint defines: the values land in QPD-3, QPD-4, ...
+        # Values cannot contain ^ or ~, so an IHE PDQ query (@PID.3.1^123) cannot
+        # be sent.
+        - name: find_patient
+          message_type: QBP
+          trigger_event: Q22
+          message_structure: QBP_Q21
+          query_name: "PATIENT_LOOKUP"       # QPD-1, as your endpoint names it
+          max_rows: 20                        # upper bound for the `limit` argument
+          description: Find a patient by medical record number, optionally with the family name.
+          params:
+            - name: patient_id
+              field: 3                        # QPD-3
+              description: Medical record number
+              pattern: "[A-Z0-9-]+"           # must match the whole value
+              max_length: 32
+            - name: family_name
+              field: 4                        # QPD-4
+              required: false
+        # Legacy QRY^A19 "Patient query": the values land in QRD-8, QRD-10, ...
+        # QRD-9 is the query_name.
+        # - name: patient_demographics
+        #   message_type: QRY
+        #   trigger_event: A19
+        #   query_name: DEM
+        #   params:
+        #     - name: patient_id
+        #       field: 8
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

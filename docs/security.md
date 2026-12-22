@@ -516,6 +516,68 @@ subscriptions.
 What it does *not* do yet: writes, nested (dotted) fields, `$in` / list
 filters, sorting, and drafting the field list from sampled documents at
 `init`.
+
+## gRPC adapter
+
+1. **Only listed methods can become tools.** Each entry under `operations:`
+   names a service and a method. An empty list exposes no tools. Without a
+   `descriptor_set`, discovery calls the server's reflection service to look up
+   listed methods. Every listed method must exist and be unary at startup,
+   even if the write gate hides it.
+2. **Writes are hidden by default.** A method whose name doesn't start with a
+   read verb as a whole word (`Get`, `List`, `Read`, `Fetch`, `Find`,
+   `Search`, `Describe`) is a write, and its tool exists only with
+   `allow_write_operations: true`. A hidden write is never registered, so it
+   can't be called through the server or by calling the adapter directly.
+   `write: true` forces a read-named method like `GetAndResetBalance` to be a
+   write.
+3. **`read_only: true` bypasses the write gate.** It is a human assertion that
+   a method changes nothing, and the adapter can't check it. Review a
+   `read_only` entry the way you'd review enabling a write: the method is
+   exposed even with `allow_write_operations: false`. A warning is logged when
+   the method's name looks like a write.
+4. **Arguments are checked against the real message type.** The input schema
+   is built from the method's request descriptor, with every object closed by
+   `additionalProperties: false`, at most one member per `oneof`, typed map keys
+   and bounded integers. For exposed methods, recursive messages, groups and
+   well-known types other than `google.protobuf.Empty` in the request cause
+   startup to fail. Hidden writes skip request schema generation.
+   Types are loaded into a descriptor pool of the adapter's own, so one
+   adapter's types can't affect another's.
+5. **TLS by default; a token needs TLS.** The channel uses TLS verified
+   against the system roots or `ca_bundle_env`. Plaintext needs
+   `insecure: true` and logs a warning at startup. `token_env` with
+   `insecure: true` is a config error, so a bearer token is never sent in the
+   clear. The token and CA bundle are read from the environment at startup;
+   an error names the variable, never its value or the file's path.
+6. **Every call is bounded and sent once.** Each call has a deadline of
+   `timeout_seconds`, and server reflection has one deadline for all of its
+   requests. Responses and reflection answers over `max_response_bytes` are
+   refused. Retries are off at the channel level, so neither the adapter nor
+   a service config sent by the server can repeat a write.
+7. **Backend error details are never returned or logged.** A gRPC status
+   error gives a fixed message with the status code name, such as
+   `banking_GetAccount: backend returned PERMISSION_DENIED.`. Local conversion
+   failures have no gRPC status code. The server's status details,
+   `debug_error_string`, the peer address, metadata, and
+   protobuf conversion errors are not put in the error, the audit log or the
+   application log at any level, and the original exception isn't chained.
+   `RESOURCE_EXHAUSTED` names no cause, since it can come from the server's
+   own quota or from `max_response_bytes`. Under server reflection, error
+   messages don't echo type or field names from the server.
+8. **Arguments are audit-logged before they are validated.** As with every
+   adapter, the call's arguments are written to the audit log before schema
+   validation. If a request message carries sensitive business fields
+   (account numbers, personal data), review the audit log's handling
+   separately; the adapter doesn't redact fields.
+9. **Authorization is the server's job.** `adapters[].authorization` patterns
+   are applied by the server's dispatch to the tools the adapter returns.
+   They can only narrow what the write gate exposes; the adapter itself does
+   no per-caller checks.
+
+What it does *not* do yet: streaming RPCs, mutual TLS, servers that offer
+only `grpc.reflection.v1` (use `descriptor_set`), and `init --grpc-target`.
+
 ## SAP RFC / BAPI adapter
 
 1. **Only explicitly named function modules are reachable.** Every tool is

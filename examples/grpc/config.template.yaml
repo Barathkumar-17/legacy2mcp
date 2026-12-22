@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing a gRPC service to an AI agent as an
+# MCP server.
+#
+# Copy this file to config.yaml, replace the target and review each operation
+# before running inspect. By default, inspect contacts the reflection service.
+#
+# Each exposed unary RPC becomes one tool, <id>_<method>. By default, methods
+# without a read verb (Get, List, Read, Fetch, Find, Search, Describe) are
+# writes. Writes stay hidden until allow_write_operations is true.
+#
+#     pip install "legacy2mcp[grpc]"
+#     export BANKING_GRPC_TOKEN='...'
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: banking
+    type: grpc
+    enabled: true
+    config:
+      target: "banking.example.com:443"
+
+      # Message types come from server reflection unless a descriptor set is
+      # given. Build one with imports included:
+      #   protoc --include_imports --descriptor_set_out=banking.protoset banking.proto
+      # A relative path is resolved against this file's folder.
+      # descriptor_set: ./banking.protoset
+
+      # Plaintext requires explicit opt-in and cannot be used with a token.
+      insecure: false
+      token_env: BANKING_GRPC_TOKEN  # Names an env var holding a bearer token.
+      # ca_bundle_env: BANKING_GRPC_CA_BUNDLE  # Names an env var holding the path to a PEM CA bundle.
+
+      timeout_seconds: 15  # per call, and for all of reflection together
+      max_response_bytes: 4194304  # 4 MiB
+      allow_write_operations: false
+
+      # Only listed methods are eligible. An empty list exposes no RPCs.
+      operations:
+        - service: banking.AccountService
+          method: GetAccount
+
+        - service: banking.AccountService
+          method: ListAccounts
+
+        # A read without a read verb. read_only bypasses the write gate, so
+        # check the method really changes nothing before adding this.
+        - service: banking.AccountService
+          method: AccountSummary
+          read_only: true
+
+        # This method changes state despite its Get prefix. Keep it hidden
+        # unless writes have been explicitly enabled for this adapter.
+        - service: banking.AccountService
+          method: GetAndResetBalance
+          write: true
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

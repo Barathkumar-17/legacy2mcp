@@ -68,6 +68,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   only when its target action is an auth check, and `:Action` alone is a
   callable rather than a route. Nothing in the scanned repo is executed and no
   Perl toolchain is needed.
+- **gRPC adapter** (#117): `type: grpc` turns each allowed unary RPC
+  into one tool, `<adapter_id>_<method>`, whose input schema is built from the
+  request message (protobuf JSON names, closed objects, enums, repeated and
+  nested fields, typed map keys, at most one member per `oneof`). Message types come
+  from a `FileDescriptorSet` (`descriptor_set`, relative paths resolved against
+  the config file) or from server reflection (`grpc.reflection.v1alpha`), loaded
+  into an isolated descriptor pool. Methods without a read verb are writes,
+  hidden unless `allow_write_operations: true`; per-operation `write: true` and
+  `read_only: true` overrides. TLS by default with an optional CA bundle and
+  bearer token from environment variables; plaintext needs `insecure: true` and
+  can't carry a token. Each call has a `timeout_seconds` deadline, responses are
+  capped by `max_response_bytes`, retries are off, and backend error details are
+  never returned or logged. Streaming RPCs, mutual TLS and `init --grpc-target`
+  are not included. Install with `pip install "legacy2mcp[grpc]"`.
 
 ### Fixed
 - **`analyze` names click and typer commands with their group** (#184):

@@ -201,6 +201,27 @@ legacy2mcp inspect --config examples/redis/config.template.yaml
 The adapter never scans for keys: only the patterns listed in the config are
 reachable, and the model only ever fills their `{placeholders}`.
 
+## gRPC
+
+| File | What it shows |
+|------|---------------|
+| [`grpc/config.template.yaml`](grpc/config.template.yaml) | **Production-shaped template**: allowlisted unary RPCs over TLS with a bearer token from the environment, message types from server reflection or a descriptor set, a `read_only` and a `write` override, writes kept off until `allow_write_operations: true`, and audit logging |
+
+Before running `inspect`, replace `banking.example.com:443` with your endpoint
+and review the service names, methods and write overrides. By default,
+`inspect` contacts the server's reflection service.
+
+```bash
+pip install "legacy2mcp[grpc]"
+export BANKING_GRPC_TOKEN='...'
+legacy2mcp inspect --config examples/grpc/config.template.yaml
+```
+
+Without server reflection on the backend, build a descriptor set with
+`protoc --include_imports --descriptor_set_out=banking.protoset banking.proto`
+and place `banking.protoset` beside the YAML file. Uncomment
+`descriptor_set: ./banking.protoset` in the template. Streaming RPCs aren't supported.
+
 ## SAP RFC / BAPI
 
 | File | What it shows |

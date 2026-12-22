@@ -946,6 +946,25 @@ def test_cli_group_name_bound_twice_stays_unprefixed():
     assert sorted(e.name for e in result.entry_points) == ["cli go", "cli ls", "cli more", "cli ping", "cli use"]
 
 
+def test_two_groups_on_each_other_is_a_cycle_not_a_hang():
+    result = _analyze("cli.py", """
+        import click
+
+        @a.group()
+        def b():
+            pass
+
+        @b.group()
+        def a():
+            pass
+
+        @a.command()
+        def run():
+            pass
+    """)
+    assert [e.name for e in result.entry_points] == ["cli run"]
+
+
 def test_deep_cli_group_chain_written_child_first():
     depth = 1500
     lines = ["import click", ""]
@@ -1254,6 +1273,107 @@ _ONE_ROOT_FALLBACKS = {
 
         for name, plugin in load_plugins().items():
             app.add_typer(plugin, name=name)
+    """,
+    "command_registered_by_a_call": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def reset():
+            pass
+
+        db.command("schema")(reset)
+    """,
+    "setattr_of_a_name": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        setattr(schema, "name", "tables")
+    """,
+    "group_class_imported": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        from base import Renaming
+
+        db.group_class = Renaming
+    """,
+    "typer_instance_keyword": """
+
+        import typer
+        from typer.models import TyperInfo
+
+        app = typer.Typer()
+        tools = typer.Typer()
+        app.add_typer(tools, name="tools")
+        info = TyperInfo(typer_instance=tools, name="kit")
+    """,
+    "global_rebinding": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        def swap():
+            global schema
+            schema = None
+    """,
+    "splat_on_a_sibling_command": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        OPTS = {"name": "schema"}
+
+        @db.command(**OPTS)
+        def other():
+            pass
+    """,
+    "add_command_of_an_expression": """
+        import click
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group()
+        def schema():
+            pass
+
+        import plugins
+
+        db.add_command(plugins.load())
     """,
     "module_list": """
         import click

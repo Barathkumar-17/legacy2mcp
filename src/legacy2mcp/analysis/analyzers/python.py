@@ -292,9 +292,10 @@ def _plain_add_command(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 def _group_classes_here(tree: ast.Module, imports: "_Imports") -> set[str] | None:
     """The group classes defined here, or None when this file may register a
-    group, or its children, under another name than declared: `.commands`/`.registered_groups` used, a star import, a
-    `**` splat or a `cls=` alias in a group call, a `group_class` that isn't a
-    class here, or a group class here (or its mixins) with its own `__init__`,
+    group, or its children, under another name than declared: `.commands` or
+    `.registered_groups` used, a star import, `cli.command("x")(fn)`, a `**`
+    splat or a `cls=` alias in a group call, a `group_class` that isn't a class
+    here, or a group class here (or its mixins) with its own `__init__`,
     `command`/`group`, `self.name` or renaming `add_command`. Imported group
     classes (llm's DefaultGroup) are trusted."""
     classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
@@ -306,9 +307,9 @@ def _group_classes_here(tree: ast.Module, imports: "_Imports") -> set[str] | Non
             return None
         if isinstance(node, ast.Call):
             func = dotted(node.func) or ""
-            if func in {"setattr", "delattr"} and len(node.args) > 1 and _str_const(node.args[1]) in {
-                    "commands", "registered_groups", "name", "group_class"}:
-                return None
+            if (func in {"setattr", "delattr"} and len(node.args) > 1 and _str_const(node.args[1]) in {
+                    "commands", "registered_groups", "name", "group_class"}) or func.endswith((".command()", ".group()")):
+                return None  # also `cli.command("apps")(fn)`, which may replace a group unseen
             if func.rpartition(".")[2] in _GROUP_CALLS:
                 for key in node.keywords:
                     cls = dotted(key.value) if key.arg == "cls" else None
@@ -799,14 +800,13 @@ class PythonAnalyzer:
         are the program itself.
 
         Only this file is read, so a group whose name could change in a way not
-        read here is left out and its commands keep `cli <name>`: a name from a
-        variable or `**kwargs`, a name bound more than once, a group attached by
-        hand (`add_command`, a loop, `commands=[...]`), a same-named sibling, a
-        non-click decorator under a group named from its function, or a name
-        click/typer versions spell differently. A file `_group_classes_here`
-        flags gets no paths. Cross-file renames aren't seen yet: a group that
-        another file re-attaches or renames (`root.add_command(apps, "x")`)
-        keeps the name declared here for now."""
+        read here keeps `cli <name>`: a name from a variable or `**kwargs`, a
+        name bound twice, a group attached by hand (`add_command`, a loop,
+        `commands=[...]`), a same-named sibling, a non-click decorator under a
+        group named from its function, or a name click/typer versions spell
+        differently; a file `_group_classes_here` flags gets no paths. Cross-file
+        renames aren't seen yet: a group another file re-attaches or renames
+        (`root.add_command(apps, "x")`) keeps the name declared here for now."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
             return {}
         group_classes = _group_classes_here(tree, imports)

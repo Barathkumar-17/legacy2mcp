@@ -30,8 +30,8 @@ shows where everything lives.
    (`ses.send_email`).
 9. ~~**Redis writes** (`redis.set`, `hset`, `lpush`, `publish`) as a `db` or
    `queue` side effect, with a risk rule.~~ Done (#305, Python analyzer).
-10. **Elasticsearch / OpenSearch** `index`, `delete`, `search` calls as a `db`
-    resource (microblog in `docs/sample-report` uses it).
+10. ~~**Elasticsearch / OpenSearch** `index`, `delete`, `search` calls as a `db`
+    resource (microblog in `docs/sample-report` uses it).~~ Done (#308, Python analyzer).
 11. **Template-string SQL in Python** (`cursor.execute(f"DELETE FROM {t}")`): reuse
     `_str_template` so the verb and table are still read.
 

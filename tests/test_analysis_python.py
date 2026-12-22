@@ -683,6 +683,52 @@ def test_untracked_set_call_is_not_a_redis_write():
     assert func.side_effects == []
 
 
+def test_elasticsearch_operations_are_side_effects():
+    result = _analyze("app.py", """
+        from elasticsearch import Elasticsearch
+        from opensearchpy import OpenSearch
+
+        es = Elasticsearch()
+        client = OpenSearch()
+
+        def write():
+            es.index(index="orders", body={"id": 1})
+            es.update(index="orders", id=1, body={"doc": {}})
+            client.delete(index="orders", id=1)
+            Elasticsearch().create(index="carts", id=1, body={})
+            es.bulk(body=[])
+
+        def read():
+            es.search(index="orders", body={"query": {}})
+            client.get(index="orders", id=1)
+            es.count(index="orders")
+    """)
+    write = next(f for f in result.module.functions if f.qualname == "write")
+    assert [(e.kind, e.op, e.detail) for e in write.side_effects] == [
+        ("db", "write", "orders"),
+        ("db", "write", "orders"),
+        ("db", "write", "orders"),
+        ("db", "write", "carts"),
+        ("db", "write", ""),
+    ]
+    read = next(f for f in result.module.functions if f.qualname == "read")
+    assert [(e.kind, e.op, e.detail) for e in read.side_effects] == [
+        ("db", "read", "orders"),
+        ("db", "read", "orders"),
+        ("db", "read", "orders"),
+    ]
+
+
+def test_untracked_index_call_is_not_an_es_write():
+    result = _analyze("app.py", """
+        def f(search_client):
+            search_client.index(index="orders", body={})
+            search_client.search(index="orders")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "f")
+    assert func.side_effects == []
+
+
 def test_route_keyword_path_literal_only():
     result = _analyze("app.py", """
         from flask import Flask

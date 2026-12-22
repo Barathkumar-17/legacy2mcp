@@ -290,9 +290,9 @@ def _plain_add_command(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         for node in ast.walk(func))
 
 
-def _may_rename_groups(tree: ast.Module, imports: "_Imports") -> bool:
-    """Whether this file may register a group, or its children, under another
-    name than declared: `.commands`/`.registered_groups` used, a star import, a
+def _group_classes_here(tree: ast.Module, imports: "_Imports") -> set[str] | None:
+    """The group classes defined here, or None when this file may register a
+    group, or its children, under another name than declared: `.commands`/`.registered_groups` used, a star import, a
     `**` splat or a `cls=` alias in a group call, a `group_class` that isn't a
     class here, or a group class here (or its mixins) with its own `__init__`,
     `command`/`group`, `self.name` or renaming `add_command`. Imported group
@@ -301,20 +301,20 @@ def _may_rename_groups(tree: ast.Module, imports: "_Imports") -> bool:
     wired: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in {"commands", "registered_groups"}:
-            return True
+            return None
         if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
-            return True
+            return None
         if isinstance(node, ast.Call):
             func = dotted(node.func) or ""
             if func in {"setattr", "delattr"} and len(node.args) > 1 and _str_const(node.args[1]) in {
                     "commands", "registered_groups", "name", "group_class"}:
-                return True
+                return None
             if func.rpartition(".")[2] in _GROUP_CALLS:
                 for key in node.keywords:
                     cls = dotted(key.value) if key.arg == "cls" else None
                     if key.arg is None or (key.arg == "cls" and not (
                             cls in classes or (cls or "").split(".")[0] in imports.map)):
-                        return True  # `**options` or `cls=PICK` may hide a renaming class
+                        return None  # `**options` or `cls=PICK` may hide a renaming class
                     if cls in classes:
                         wired.add(cls)
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -322,7 +322,7 @@ def _may_rename_groups(tree: ast.Module, imports: "_Imports") -> bool:
                 if getattr(target, "id", getattr(target, "attr", None)) == "group_class":
                     value = dotted(node.value) if node.value is not None else None
                     if value != "type" and value not in classes:
-                        return True
+                        return None
                     wired |= {value} & set(classes)
     group_like = wired | {name for name, node in classes.items() if any(
         (dotted(base) or "").rpartition(".")[2].endswith(("Group", "MultiCommand", "CommandCollection"))
@@ -344,12 +344,12 @@ def _may_rename_groups(tree: ast.Module, imports: "_Imports") -> bool:
         for node in ast.walk(classes[name]):
             if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self"
                     and node.attr == "name" and not isinstance(node.ctx, ast.Load)):
-                return True
+                return None
             if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
                     and (node.name in {"__init__", "__setattr__", "name", "command", "group"}
                          or (node.name == "add_command" and not _plain_add_command(node)))):
-                return True
-    return False
+                return None
+    return group_like
 
 
 def _str_template(node: ast.AST | None) -> str | None:
@@ -803,13 +803,14 @@ class PythonAnalyzer:
         variable or `**kwargs`, a name bound more than once, a group attached by
         hand (`add_command`, a loop, `commands=[...]`), a same-named sibling, a
         non-click decorator under a group named from its function, or a name
-        click/typer versions spell differently. A file `_may_rename_groups`
+        click/typer versions spell differently. A file `_group_classes_here`
         flags gets no paths. Cross-file renames aren't seen yet: a group that
         another file re-attaches or renames (`root.add_command(apps, "x")`)
         keeps the name declared here for now."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
             return {}
-        if _may_rename_groups(tree, imports):
+        group_classes = _group_classes_here(tree, imports)
+        if group_classes is None:
             return {}
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
@@ -895,12 +896,13 @@ class PythonAnalyzer:
                     name = _possible_names(cmd.id) if imported else unknown
                 if receiver := dotted(node.func.value):
                     claim(receiver, id(node), name)
-            elif node.func.attr == "add_typer" and node.args and isinstance(node.args[0], ast.Name):
-                var = node.args[0].id
-                if var not in typers:
-                    continue
-                if id(node) not in top_ids:  # inside a function or class, `var` may be a local
-                    parents.setdefault(var, []).append((unknown, unknown))
+            elif node.func.attr == "add_typer":
+                var = node.args[0].id if node.args and isinstance(node.args[0], ast.Name) else None
+                if var not in typers or id(node) not in top_ids:  # a sub-app not read here, or in a function
+                    if receiver := dotted(node.func.value):
+                        claim(receiver, id(node), unknown)  # it may take any sibling's name
+                    if var in typers:
+                        parents.setdefault(var, []).append((unknown, unknown))
                     continue
                 # add_typer(name=) wins over Typer(name=); name=None merges the commands into the parent
                 kw = next((k for k in node.keywords if k.arg == "name"), None)
@@ -919,13 +921,11 @@ class PythonAnalyzer:
                 if any(owner != var and other in {name, unknown} for owner, other in claims.get(parent, [])):
                     ambiguous.add(var)
         roots = {var for var, links in parents.items() if links == [(None, None)]}
-        # Other programs: groups or typer apps made here (any class here may be one), except typer variables.
-        classes_here = {node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
         typer_values = {id(node.value) for node in top if isinstance(node, (ast.Assign, ast.AnnAssign))
                         and isinstance(node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
                         and getattr(node.targets[0] if isinstance(node, ast.Assign) else node.target, "id", "") in typers}
-        made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call) and id(node) not in typer_values
-                   and (dotted(node.func) in classes_here or (dotted(node.func) or "").rpartition(".")[2].endswith(
+        made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call) and id(node) not in typer_values  # programs
+                   and (dotted(node.func) in group_classes or (dotted(node.func) or "").rpartition(".")[2].endswith(
                        ("Group", "MultiCommand", "CommandCollection", "Typer"))))
         ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made > 1)
 

@@ -1245,6 +1245,16 @@ _ONE_ROOT_FALLBACKS = {
         def names():
             return sorted(db.commands)
     """,
+    "typer_sub_app_added_in_a_loop": """
+        import typer
+
+        app = typer.Typer()
+        tools = typer.Typer()
+        app.add_typer(tools, name="tools")
+
+        for name, plugin in load_plugins().items():
+            app.add_typer(plugin, name=name)
+    """,
     "module_list": """
         import click
         from rootapp import main
@@ -1581,6 +1591,39 @@ def test_mixin_whose_group_method_renames_falls_back():
             pass
     """)
     assert [e.name for e in result.entry_points] == ["cli ls"]
+
+
+def test_exceptions_and_dataclasses_made_here_are_not_extra_programs():
+    result = _analyze("cli.py", """
+        from dataclasses import dataclass
+
+        import click
+
+        class NotFound(Exception):
+            pass
+
+        @dataclass
+        class Settings:
+            debug: bool = False
+
+        @click.group()
+        @click.pass_context
+        def cli(ctx):
+            ctx.obj = Settings()
+            if ctx.obj.debug:
+                raise NotFound()
+
+        @cli.group()
+        def keys():
+            pass
+
+        @keys.command(name="list")
+        def keys_list():
+            pass
+
+        main = cli
+    """)
+    assert [e.name for e in result.entry_points] == ["cli keys list"]
 
 
 def test_typer_app_used_as_a_value_keeps_its_sub_apps():

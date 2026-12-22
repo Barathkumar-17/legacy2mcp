@@ -40,9 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   sibling may replace, a group named from a function that a non-click
   decorator wraps, or a name that click or typer versions spell differently
   (a function ending in `_cmd`, `_command`, `_group` or `_grp`). A file that
-  uses `.commands` or `.registered_groups`, a star import, a `**` splat or a
-  `cls=` alias in a group call, or defines a group class with its own
-  `__init__`, `command`/`group` method, `self.name` or renaming
+  uses `.commands` or `.registered_groups` (or `setattr` on them or on a
+  name), a star import, a `**` splat or a `cls=` alias in a group call, a
+  `group_class` that isn't a class in the file, or defines a group class
+  with its own `__init__`, `command`/`group` method, `self.name` or renaming
   `add_command`, keeps today's names for all its groups. Only one file is
   read for now: a group that another file re-attaches or renames keeps the
   name it has in its own file. Flow ids for grouped commands change;

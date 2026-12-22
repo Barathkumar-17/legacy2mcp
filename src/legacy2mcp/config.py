@@ -1587,6 +1587,11 @@ class EdiAdapterSettings(BaseModel):
 # MLLP framing bytes and the rest).
 _HL7_SEPARATORS = frozenset("|^~\\&")
 _HL7_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+# A field path as written in the HL7 standard: "PID-19" is field 19 of every PID segment.
+_HL7_FIELD_PATH = re.compile(r"^[A-Z][A-Z0-9]{2}-[1-9][0-9]{0,2}$")
+# The fields the standard defines as a social security number: the patient's,
+# next of kin's, guarantor's and insured's.
+HL7_SSN_FIELDS = frozenset({"PID-19", "NK1-37", "GT1-12", "IN2-2"})
 
 
 def hl7_unsafe_character(text: str, *, allow_components: bool = False) -> str | None:
@@ -1713,9 +1718,15 @@ class Hl7AdapterSettings(BaseModel):
 
     host: str
     port: int = Field(ge=1, le=65535)
-    # Wrap the connection in TLS, verifying the server certificate against the
-    # system trust store. MLLP itself is plaintext.
+    # Wrap the connection in TLS, verifying the server certificate and host
+    # name. MLLP itself is plaintext.
     tls: bool = False
+    # tls: true only. Each names an environment variable holding a file path:
+    # a CA bundle to trust instead of the system's, and a client certificate
+    # and key for mutual TLS.
+    tls_ca_file_env: str | None = None
+    tls_client_cert_env: str | None = None
+    tls_client_key_env: str | None = None
     # v1 sends only allowlisted query messages, which do not change data. The
     # flag exists so every adapter reads the same, and has no effect today:
     # there is no write tool to turn on.
@@ -1728,6 +1739,11 @@ class Hl7AdapterSettings(BaseModel):
     # Offer `parse_message`, which parses text the caller already holds and
     # never touches the network.
     enable_parse_tool: bool = True
+    # Field paths ("PID-11") whose value is replaced before a result is returned.
+    mask_fields: list[str] = Field(default_factory=list)
+    # Mask HL7_SSN_FIELDS too. Separate from `mask_fields`, so that listing
+    # another field there cannot unmask these by accident.
+    mask_ssn: bool = True
     # Keep argument values out of the audit log. The tool call is still logged
     # (tool, identity, time, outcome) but not the patient identifiers in it.
     redact_audit_arguments: bool = True
@@ -1757,6 +1773,24 @@ class Hl7AdapterSettings(BaseModel):
             raise ValueError("must not contain HL7 separators or control characters.")
         return value.strip()
 
+    @field_validator("mask_fields")
+    @classmethod
+    def _valid_mask_fields(cls, value: list[str]) -> list[str]:
+        for path in value:
+            # A typo that masked nothing would expose the field it meant to hide.
+            if not _HL7_FIELD_PATH.fullmatch(path):
+                raise ValueError(f"'{path}' is not a field path such as 'PID-19'.")
+        return value
+
+    @model_validator(mode="after")
+    def _tls_files_need_tls(self) -> "Hl7AdapterSettings":
+        files = (self.tls_ca_file_env, self.tls_client_cert_env, self.tls_client_key_env)
+        if not self.tls and any(name is not None for name in files):
+            raise ValueError("tls_ca_file_env, tls_client_cert_env and tls_client_key_env need tls: true.")
+        if (self.tls_client_cert_env is None) != (self.tls_client_key_env is None):
+            raise ValueError("tls_client_cert_env and tls_client_key_env must be set together.")
+        return self
+
     @model_validator(mode="after")
     def _something_to_expose(self) -> "Hl7AdapterSettings":
         seen: set[str] = set()
@@ -1767,6 +1801,23 @@ class Hl7AdapterSettings(BaseModel):
         if not self.queries and not self.enable_parse_tool:
             raise ValueError("configure at least one query, or leave enable_parse_tool on.")
         return self
+
+    @property
+    def masked_fields(self) -> frozenset[str]:
+        """Every field path whose value is hidden from results."""
+        return frozenset(self.mask_fields) | (HL7_SSN_FIELDS if self.mask_ssn else frozenset())
+
+    def resolve_tls_files(self) -> tuple[str | None, str | None, str | None]:
+        """The CA bundle, client certificate and client key paths, each None when not configured."""
+
+        def path(env_name: str | None, purpose: str) -> str | None:
+            return None if env_name is None else _resolve_file_from_env(env_name, purpose)
+
+        return (
+            path(self.tls_ca_file_env, "the HL7 server CA bundle"),
+            path(self.tls_client_cert_env, "the HL7 client certificate"),
+            path(self.tls_client_key_env, "the HL7 client private key"),
+        )
 
 
 class AdapterAuthorizationConfig(BaseModel):

@@ -400,12 +400,27 @@ what comes back. Everything it handles is protected health information (PHI).
    `host:port`, sends one message, reads one reply and closes. The reply must
    carry an MSA segment accepting the query (`AA` or `CA`) with this query's
    control id in MSA-2, so a reply without one, or to another message, is
-   refused rather than returned. Time
-   (`timeout_seconds`) and reply size (`max_response_bytes`) are bounded, and
-   segments returned are capped by `max_segments`. MLLP is plaintext: set
-   `tls: true` when the endpoint supports it, or keep the link on a trusted
-   network. MLLP has no login, so there is no credential to hold.
-4. **Audit log.** The server logs each call's tool, identity, time and outcome.
+   refused rather than returned. The time for the whole exchange
+   (`timeout_seconds`) and the reply size (`max_response_bytes`) are bounded, and
+   segments returned are capped by `max_segments`. MLLP has no login, so there is
+   no credential to hold.
+4. **Encryption is opt-in, and its absence is loud.** MLLP is plaintext. With
+   `tls: true` the server's certificate and host name are verified before the query
+   is sent, and there is no setting to skip that. The paths of a private CA bundle
+   and of a client certificate and key come from environment variables. Without
+   TLS, `inspect` and `run` warn that patient data travels unencrypted: keep such a
+   link on a trusted network.
+5. **Masked fields, and everything else is visible.** The social security number
+   fields (`PID-19`, `NK1-37`, `GT1-12`, `IN2-2`) are returned as `[masked]` unless
+   `mask_ssn: false`, and `mask_fields` adds paths such as `PID-11`. **Every field
+   that is not masked is visible to the AI client**, and to the model and whatever
+   that client keeps: name, date of birth, address and results included, by default.
+   Masking goes by segment and field number, so text in which those cannot be
+   trusted (a stray line break inside a segment, a line that is not a segment) is
+   refused. It does not search values: a social security number sent somewhere
+   else, such as an `SS` identifier in `PID-3` or free text in `NTE-3`, is not
+   recognised, so mask those fields if your system does that.
+6. **Audit log.** The server logs each call's tool, identity, time and outcome.
    By default (`redact_audit_arguments: true`) the argument *names* are logged and
    the *values* are replaced with `[redacted]`: patient identifiers in a query,
    and the whole message given to `parse_message`. Only `limit` is logged as-is;
@@ -414,17 +429,16 @@ what comes back. Everything it handles is protected health information (PHI).
    logged without the message text, which would quote the value. Error messages
    never contain message content. With `redact_audit_arguments: false` the
    values are logged as-is, like any other adapter.
-5. **What is not covered.** The reply goes to the caller, and so to the model and
-   whatever the model's client keeps: redaction protects the audit log, not the
-   result. There is no field-level masking of the reply. The audit log is still
-   an unencrypted local file, so keep it access-controlled. The adapter has been
-   tested against a fake endpoint only, not a real HL7 system. Replies must be
+7. **What is not covered.** The audit log is still an unencrypted local file, so
+   keep it access-controlled. The tests use a fake MLLP endpoint: no real HL7
+   engine (Mirth, Rhapsody, Cloverleaf or any other) has been tested, so try it
+   against a test system of your own first. Replies must be
    valid UTF-8: anything else fails with an error rather than being returned with
    altered text, so an endpoint using another character set in MSH-18 is not
    supported. Query messages go out as UTF-8 with MSH-18 left empty, which a
    receiver may read as ASCII: give a parameter a `pattern` such as
-   `[A-Za-z0-9 -]+` when the endpoint expects plain ASCII. The TLS option does
-   not support client certificates.
+   `[A-Za-z0-9 -]+` when the endpoint expects plain ASCII. An encrypted client
+   key is not supported.
 
 ## GraphQL adapter
 

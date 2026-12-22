@@ -1,8 +1,12 @@
 # Read-only HL7 v2 (MLLP) template. Review docs/configuration.md first.
 #
-# Everything this adapter sends and returns is patient data (PHI). Point it
-# at a test or interface-engine endpoint you are allowed to query, keep the
-# audit log somewhere access-controlled, and leave redact_audit_arguments on.
+# Everything this adapter sends and returns is patient data (PHI), and every
+# field that is not masked below is visible to the AI client. Point it at a
+# test or interface-engine endpoint you are allowed to query, keep the audit
+# log somewhere access-controlled, and leave redact_audit_arguments on.
+#
+# The adapter is tested against a fake endpoint only, not a real HL7 engine
+# (Mirth, Rhapsody, Cloverleaf): try it on a test system first.
 #
 # Needs the hl7 parser:  pip install "legacy2mcp[hl7]"
 
@@ -15,14 +19,24 @@ adapters:
     config:
       host: hl7-gateway.example.internal
       port: 2575
-      # MLLP is plaintext. Turn this on when the endpoint speaks TLS.
+      # MLLP is plaintext, so `inspect` and `run` warn while this is false. Turn
+      # it on when the endpoint speaks TLS; its certificate is always verified.
       tls: false
+      # With tls: true. Each names an env var holding a file path, never the path.
+      # tls_ca_file_env: HL7_CA_FILE            # CA bundle; default: system CAs
+      # tls_client_cert_env: HL7_CLIENT_CERT    # mutual TLS: set both or neither
+      # tls_client_key_env: HL7_CLIENT_KEY
+      # Covers the whole exchange, up to the end of the reply.
       timeout_seconds: 10
       max_response_bytes: 1048576
       max_segments: 500
       # v1 sends only the queries listed below, which change nothing on the
       # other side. This flag has no write tool to enable yet.
       allow_write_operations: false
+      # SSN fields (PID-19, NK1-37, GT1-12, IN2-2) come back as "[masked]".
+      mask_ssn: true
+      # More fields to mask, by path. PID-11 is the address, PID-13 the phone.
+      mask_fields: [PID-11, PID-13]
       # Keep argument values (patient ids, pasted messages) out of the audit log.
       redact_audit_arguments: true
       # parse_message parses text you already hold; it makes no network call.

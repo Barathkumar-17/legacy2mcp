@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
+import ipaddress
 import json
+import logging
+import ssl
+import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
@@ -241,7 +251,9 @@ def test_no_match_is_an_empty_result_not_an_error():
         result = _call(Hl7Adapter("hl7", _settings(endpoint)), "hl7_query_patient",
                        {"patient_id": PATIENT})
     assert result["query_status"] == "NF"
-    assert [s["name"] for s in result["segments"]] == ["MSH", "MSA", "QAK", "QPD"]
+    assert result["acknowledgement_code"] == "AA"
+    assert (result["segments"], result["segment_count"], result["truncated"]) == ([], 0, False)
+    assert PATIENT not in json.dumps(result)  # not even the echoed query
 
 
 def test_large_answers_are_cut_at_max_segments():
@@ -351,6 +363,21 @@ def test_silent_endpoint_times_out():
             release.set()
 
 
+@pytest.mark.parametrize("end", [b"", b"\x1c"])
+def test_reply_without_an_end_block_times_out(end):
+    release = threading.Event()
+    unfinished = b"\x0bMSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\rPID|1||" + PATIENT.encode() + end
+
+    with FakeMllpEndpoint(lambda r: unfinished, hold_open=release) as endpoint:
+        adapter = Hl7Adapter("hl7", _settings(endpoint, timeout_seconds=0.3))
+        try:
+            with pytest.raises(AdapterError, match="did not answer in time") as err:
+                _call(adapter, "hl7_query_patient", {"patient_id": PATIENT})
+        finally:
+            release.set()
+    assert PATIENT not in str(err.value)
+
+
 def test_oversized_reply_is_refused():
     big = frame("MSH|^~\\&|E|H|L|L|2026||RSP^K22|1|P|2.5\r" + "NTE|1||" + "x" * 5000 + "\r")
     with FakeMllpEndpoint(lambda r: big) as endpoint:
@@ -362,8 +389,9 @@ def test_oversized_reply_is_refused():
 def test_tls_against_a_plaintext_endpoint_fails_cleanly():
     with FakeMllpEndpoint(_answering()) as endpoint:
         adapter = Hl7Adapter("hl7", _settings(endpoint, tls=True, timeout_seconds=0.5))
-        with pytest.raises(AdapterError, match="Could not exchange"):
+        with pytest.raises(AdapterError, match="did not answer in time"):
             _call(adapter, "hl7_query_patient", {"patient_id": PATIENT})
+    assert endpoint.requests == []
 
 
 def test_missing_hl7_package_is_a_clear_error_but_listing_still_works(monkeypatch):
@@ -372,6 +400,192 @@ def test_missing_hl7_package_is_a_clear_error_but_listing_still_works(monkeypatc
     assert len(adapter.discover_tools()) == 3
     with pytest.raises(AdapterError, match=r"legacy2mcp\[hl7\]"):
         _call(adapter, "hl7_parse_message", {"message": "MSH|^~\\&|A"})
+
+
+# -- TLS -------------------------------------------------------------------------
+
+KEY_PASSWORD = b"not-in-the-environment"
+
+
+def _issue(name, issuer=None, *, is_ca=False):
+    """A throwaway certificate for 127.0.0.1, signed by ``issuer`` or by itself."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    issuer_cert, issuer_key = issuer or (None, key)
+    issuer_name = issuer_cert.subject if issuer_cert else subject
+    now = datetime.datetime.now(datetime.timezone.utc)
+    day = datetime.timedelta(days=1)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer_name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - day)
+        .not_valid_after(now + day)
+        .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            critical=False,
+        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
+            critical=False,
+        )
+        .sign(issuer_key, hashes.SHA256())
+    )
+    return cert, key
+
+
+@pytest.fixture(scope="module")
+def pki(tmp_path_factory):
+    """Paths of a CA, and of server and client certificates it signed."""
+    folder = tmp_path_factory.mktemp("pki")
+
+    def write(name, data):
+        path = folder / name
+        path.write_bytes(data)
+        return str(path)
+
+    def key_pem(key, encryption):
+        return key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, encryption
+        )
+
+    pem = serialization.Encoding.PEM
+    plain = serialization.NoEncryption()
+    ca = _issue("test CA", is_ca=True)
+    server, server_key = _issue("server", ca)
+    client, client_key = _issue("client", ca)
+    return SimpleNamespace(
+        ca=write("ca.pem", ca[0].public_bytes(pem)),
+        server_cert=write("server.pem", server.public_bytes(pem)),
+        server_key=write("server.key", key_pem(server_key, plain)),
+        client_cert=write("client.pem", client.public_bytes(pem)),
+        client_key=write("client.key", key_pem(client_key, plain)),
+        encrypted_key=write(
+            "encrypted.key",
+            key_pem(client_key, serialization.BestAvailableEncryption(KEY_PASSWORD)),
+        ),
+        not_pem=write("broken.pem", b"not a certificate"),
+    )
+
+
+def _server_context(pki, *, require_client=False):
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(pki.server_cert, pki.server_key)
+    if require_client:
+        context.load_verify_locations(pki.ca)
+        context.verify_mode = ssl.CERT_REQUIRED
+    return context
+
+
+def _tls_call(endpoint, **overrides):
+    adapter = Hl7Adapter("hl7", _settings(endpoint, tls=True, **overrides))
+    return _call(adapter, "hl7_query_patient", {"patient_id": PATIENT})
+
+
+def test_tls_query_trusts_the_ca_named_by_the_environment(pki, monkeypatch):
+    monkeypatch.setenv("HL7_CA", pki.ca)
+    with FakeMllpEndpoint(_answering(), ssl_context=_server_context(pki)) as endpoint:
+        result = _tls_call(endpoint, tls_ca_file_env="HL7_CA")
+    assert result["segments"][-1]["fields"]["5"] == NAME
+
+
+def test_tls_refuses_an_untrusted_server_before_sending_the_query(pki):
+    with FakeMllpEndpoint(_answering(), ssl_context=_server_context(pki)) as endpoint:
+        with pytest.raises(AdapterError, match="CERTIFICATE_VERIFY_FAILED"):
+            _tls_call(endpoint)
+    assert endpoint.requests == []
+
+
+def test_tls_refuses_a_certificate_for_another_host(pki, monkeypatch):
+    monkeypatch.setenv("HL7_CA", pki.ca)
+    with FakeMllpEndpoint(_answering(), ssl_context=_server_context(pki)) as endpoint:
+        with pytest.raises(AdapterError, match="CERTIFICATE_VERIFY_FAILED"):
+            _tls_call(endpoint, host="localhost", tls_ca_file_env="HL7_CA")
+    assert endpoint.requests == []
+
+
+def test_mutual_tls_sends_the_client_certificate(pki, monkeypatch):
+    monkeypatch.setenv("HL7_CA", pki.ca)
+    monkeypatch.setenv("HL7_CERT", pki.client_cert)
+    monkeypatch.setenv("HL7_KEY", pki.client_key)
+    context = _server_context(pki, require_client=True)
+    with FakeMllpEndpoint(_answering(), ssl_context=context) as endpoint:
+        result = _tls_call(endpoint, tls_ca_file_env="HL7_CA",
+                           tls_client_cert_env="HL7_CERT", tls_client_key_env="HL7_KEY")
+        assert result["acknowledgement_code"] == "AA"
+        with pytest.raises(AdapterError, match="Could not exchange"):
+            _tls_call(endpoint, tls_ca_file_env="HL7_CA")
+    assert len(endpoint.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("env", "text"),
+    [
+        ({"HL7_CA": None}, "'HL7_CA' is not set"),
+        ({"HL7_CA": "/no/such/file.pem"}, "'HL7_CA' does not exist"),
+        ({"HL7_CA": "not_pem"}, "Could not load the HL7 TLS files"),
+        ({"HL7_CERT": "not_pem"}, "Could not load the HL7 TLS files"),
+        # Must fail rather than ask for the password on the server's terminal.
+        ({"HL7_KEY": "encrypted_key"}, "Could not load the HL7 TLS files"),
+    ],
+)
+def test_bad_tls_files_are_a_clear_error_without_the_path(pki, monkeypatch, env, text):
+    good = {"HL7_CA": "ca", "HL7_CERT": "client_cert", "HL7_KEY": "client_key"}
+    for name, value in {**good, **env}.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, getattr(pki, value, value))
+    with FakeMllpEndpoint(_answering(), ssl_context=_server_context(pki)) as endpoint:
+        with pytest.raises(AdapterError, match=text) as err:
+            _tls_call(endpoint, tls_ca_file_env="HL7_CA",
+                      tls_client_cert_env="HL7_CERT", tls_client_key_env="HL7_KEY")
+    assert ".pem" not in str(err.value) and ".key" not in str(err.value)
+    assert endpoint.requests == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"tls_ca_file_env": "HL7_CA"},
+        {"tls_client_cert_env": "HL7_CERT", "tls_client_key_env": "HL7_KEY"},
+        {"tls": True, "tls_client_cert_env": "HL7_CERT"},
+        {"tls": True, "tls_client_key_env": "HL7_KEY"},
+    ],
+)
+def test_tls_file_settings_need_tls_and_a_complete_pair(bad):
+    with pytest.raises(ValidationError):
+        _settings(**bad)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "warned"),
+    [({}, True), ({"tls": True}, False), ({"queries": []}, False)],  # parse_message never connects
+)
+def test_plain_tcp_is_warned_about_at_discovery(caplog, overrides, warned):
+    with caplog.at_level(logging.WARNING):
+        Hl7Adapter("hl7", _settings(**overrides)).discover_tools()
+    assert ("unencrypted" in caplog.text) is warned
+
+
+def test_inspect_prints_the_plain_tcp_warning_on_stderr(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(json.dumps({  # JSON is YAML
+        "server": {"name": "t"},
+        "adapters": [{"id": "hl7", "type": "hl7", "config": {
+            "host": "emr.example", "port": 2575, "queries": [QBP_QUERY]}}],
+        "security": {"audit": {"enabled": False}},
+    }), encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-m", "legacy2mcp.cli", "inspect", "--config", str(config)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert "tls is off" in done.stderr and "emr.example:2575" in done.stderr
+    assert "hl7_query_patient" in {tool["name"] for tool in json.loads(done.stdout)}
 
 
 # -- parse tool ----------------------------------------------------------------
@@ -409,6 +623,99 @@ def test_parse_message_respects_size_limit_and_never_connects():
     with pytest.raises(AdapterError, match="max_response_bytes"):
         _call(adapter, "hl7_parse_message", {"message": MESSAGE + "NTE|" + "x" * 2000})
     assert _call(adapter, "hl7_parse_message", {"message": MESSAGE})["segment_count"] == 3
+
+
+# -- masking ---------------------------------------------------------------------
+
+SSN = "999-12-3456"
+ADDRESS = "1 MAIN ST^^SPRINGFIELD"
+
+
+def _segment_text(name, fields):
+    return "|".join([name, *(fields.get(i, "") for i in range(1, max(fields) + 1))])
+
+
+SENSITIVE_MESSAGE = "\r".join([
+    "MSH|^~\\&|EMR|HOSP|LAB|LAB|20260101||ADT^A01|C9|P|2.5",
+    _segment_text("PID", {1: "1", 5: NAME, 11: ADDRESS, 19: SSN}),
+    _segment_text("NK1", {1: "1", 37: SSN}),
+    _segment_text("GT1", {1: "1", 12: SSN}),
+    _segment_text("IN2", {2: f"{SSN}~{SSN}"}),
+]) + "\r"
+
+
+def _parse_sensitive(text=SENSITIVE_MESSAGE, **overrides):
+    adapter = Hl7Adapter("hl7", _settings(**overrides))
+    result = _call(adapter, "hl7_parse_message", {"message": text})
+    return result, {s["name"]: s["fields"] for s in result["segments"]}
+
+
+def test_social_security_numbers_are_masked_by_default():
+    result, fields = _parse_sensitive()
+    assert SSN not in json.dumps(result)
+    assert fields["PID"]["19"] == fields["NK1"]["37"] == "[masked]"
+    assert fields["GT1"]["12"] == fields["IN2"]["2"] == "[masked]"
+    assert fields["PID"]["5"] == NAME and fields["PID"]["11"] == ADDRESS
+
+
+def test_mask_fields_adds_to_the_ssn_default():
+    result, fields = _parse_sensitive(mask_fields=["PID-11", "MSH-10"])
+    assert fields["PID"]["11"] == fields["PID"]["19"] == "[masked]"
+    assert fields["PID"]["5"] == NAME
+    assert result["message_control_id"] == "[masked]"  # the summary keys are masked too
+
+
+def test_ssn_masking_is_turned_off_only_on_purpose():
+    _, fields = _parse_sensitive(mask_ssn=False, mask_fields=["PID-11"])
+    assert fields["PID"]["19"] == SSN and fields["PID"]["11"] == "[masked]"
+
+
+def test_empty_fields_are_left_out_rather_than_masked():
+    _, fields = _parse_sensitive(MESSAGE, mask_fields=["PID-4"])
+    assert "4" not in fields["PID"] and "19" not in fields["PID"]
+
+
+def test_query_results_are_masked():
+    def responder(request):
+        return rsp_k22(request, [(PATIENT, NAME)]).replace(
+            NAME.encode(), f"{NAME}||||||{ADDRESS}||||||||{SSN}".encode())
+
+    with FakeMllpEndpoint(responder) as endpoint:
+        result = _call(Hl7Adapter("hl7", _settings(endpoint, mask_fields=["PID-11"])),
+                       "hl7_query_patient", {"patient_id": PATIENT})
+    pid = result["segments"][-1]["fields"]
+    assert pid["11"] == pid["19"] == "[masked]" and pid["5"] == NAME
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A stray line feed in PID-11, which would leave PID-19 in a line of its own.
+        SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\nFLAT 2"),
+        SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\rFLAT 2"),
+        # A second header with other separators: the PID after it is not split.
+        MESSAGE + SENSITIVE_MESSAGE.replace("|", "#"),
+        SENSITIVE_MESSAGE.replace("PID|", " PID|"),
+        SENSITIVE_MESSAGE.replace("PID|", "pid|"),
+    ],
+)
+def test_text_that_would_slip_past_the_mask_is_refused(text):
+    with pytest.raises(AdapterError) as err:
+        _parse_sensitive(text)
+    assert SSN not in str(err.value) and "MAIN" not in str(err.value)
+
+
+@pytest.mark.parametrize("path", ["PID", "PID-0", "pid-19", "PID.19", "PID-19.1", "PID-19\n", ""])
+def test_mask_fields_rejects_a_path_that_would_mask_nothing(path):
+    with pytest.raises(ValidationError, match="not a field path"):
+        _settings(mask_fields=[path])
+
+
+def test_descriptions_name_the_masked_fields():
+    for tool in Hl7Adapter("hl7", _settings(mask_fields=["PID-11"])).discover_tools():
+        assert "[masked]: GT1-12, IN2-2, NK1-37, PID-11, PID-19." in tool.description
+    for tool in Hl7Adapter("hl7", _settings(mask_ssn=False)).discover_tools():
+        assert "[masked]" not in tool.description
 
 
 # -- through the server: audit logging and redaction -----------------------------

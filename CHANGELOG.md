@@ -17,13 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   at config load, so v1 sends nothing that changes data. Replies are bounded
   (time, bytes, segments), and a reply that rejects the query (`AE`/`AR`/`CE`/`CR`
   acknowledgement, `AE`/`AR` query status), has no valid MSA or answers another
-  message raises an `AdapterError` that never quotes message content. Tools treat
+  message raises an `AdapterError` that never quotes message content; "no data
+  found" (`NF`) is an empty result. Social security number fields (`PID-19`,
+  `NK1-37`, `GT1-12`, `IN2-2`) are returned as `[masked]` by default (`mask_ssn`),
+  and `mask_fields` adds others by path, such as `PID-11`; every other field is
+  visible to the AI client. `tls: true` verifies the server, with the CA bundle and
+  optional client certificate and key paths read from environment variables; plain
+  TCP is allowed, with a warning in `inspect` and `run`. Tools treat
   their arguments as PHI: the audit log keeps argument names but not values, apart
   from `limit` (`redact_audit_arguments`, on by default), through a new
   `audit_log_arguments` tool-metadata hook any adapter can use: it names the only
   values that may be logged, so an undeclared argument is redacted too. The `hl7`
   parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
-  fake MLLP endpoint only.
+  fake MLLP endpoint only, not a real HL7 engine (Mirth, Rhapsody, Cloverleaf).
 - **MQTT adapter** (#110): a new `type: mqtt` adapter for telemetry. Each
   topic listed in config gets a read-only `latest_<topic>` tool, which
   connects with a clean session, subscribes, returns the retained value or up

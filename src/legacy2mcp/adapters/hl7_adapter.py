@@ -20,16 +20,19 @@ Everything that passes through is treated as PHI: error messages never quote a
 value or message content, and the tools ask the server to keep their argument
 values out of the audit log (`metadata["audit_log_arguments"]` names the
 only values that may be logged, which is just `limit`; on by default,
-`redact_audit_arguments: false` to turn it off).
+`redact_audit_arguments: false` to turn it off). Results have the social
+security number fields and every `mask_fields` path replaced by a marker;
+every other field reaches the caller.
 
 MLLP is a plain TCP framing (0x0B, message, 0x1C, 0x0D), so it is done here
-with sockets. The `hl7` package is only used to parse, and is imported lazily
-so listing tools works without it.
+with sockets, wrapped in TLS with `tls: true`. The `hl7` package is only used to
+parse, and is imported lazily so listing tools works without it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import socket
 import ssl
@@ -46,6 +49,8 @@ from legacy2mcp.config import (
     hl7_unsafe_character,
 )
 
+logger = logging.getLogger(__name__)
+
 MLLP_START = b"\x0b"
 MLLP_END = b"\x1c\x0d"
 
@@ -54,6 +59,11 @@ _ACCEPTED_ACK_CODES = frozenset({"AA", "CA"})
 _REJECTED_ACK_CODES = frozenset({"AE", "AR", "CE", "CR"})
 # QAK-2 statuses that mean the other side could not run the query.
 _REJECTED_QUERY_STATUS = frozenset({"AE", "AR"})
+# QAK-2 status for a query that ran and matched nothing.
+_NO_DATA_QUERY_STATUS = "NF"
+
+_SEGMENT_NAME = re.compile(r"[A-Z][A-Z0-9]{2}")
+MASKED = "[masked]"
 
 _LIMIT_ARGUMENT = "limit"
 
@@ -70,38 +80,38 @@ def mllp_exchange(
     *,
     timeout: float,
     max_bytes: int,
-    use_tls: bool = False,
+    tls_context: ssl.SSLContext | None = None,
 ) -> bytes:
     """Send one framed message and return the body of the first framed reply.
 
-    Raises AdapterError for a connection problem, a reply that is not MLLP, a
-    reply cut short, or one larger than ``max_bytes``. Never echoes the payload
-    or the reply."""
+    ``timeout`` covers the whole exchange: connecting, the TLS handshake,
+    sending, and reading up to the MLLP end block. Raises AdapterError for a
+    connection problem, a reply that is not MLLP, a reply cut short, or one
+    larger than ``max_bytes``. Never echoes the payload or the reply."""
     where = f"{host}:{port}"
     deadline = time.monotonic() + timeout
     buffer = b""
+
+    def time_left() -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        return remaining
+
     try:
         raw = socket.create_connection((host, port), timeout=timeout)
         try:
-            sock = (
-                ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-                if use_tls
-                else raw
-            )
+            raw.settimeout(time_left())
+            sock = tls_context.wrap_socket(raw, server_hostname=host) if tls_context else raw
         except BaseException:
             raw.close()
             raise
         with sock:
+            sock.settimeout(time_left())
             sock.sendall(payload)
             while MLLP_END not in buffer:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise AdapterError(f"The HL7 endpoint {where} did not answer in time.")
-                sock.settimeout(remaining)
-                try:
-                    chunk = sock.recv(65536)
-                except TimeoutError as exc:
-                    raise AdapterError(f"The HL7 endpoint {where} did not answer in time.") from exc
+                sock.settimeout(time_left())
+                chunk = sock.recv(65536)
                 if not chunk:
                     raise AdapterError(
                         f"The HL7 endpoint {where} closed the connection before a complete reply."
@@ -111,8 +121,8 @@ def mllp_exchange(
                     raise AdapterError(
                         f"The HL7 reply from {where} is larger than max_response_bytes."
                     )
-    except AdapterError:
-        raise
+    except TimeoutError as exc:
+        raise AdapterError(f"The HL7 endpoint {where} did not answer in time.") from exc
     except OSError as exc:
         raise AdapterError(
             f"Could not exchange a message with the HL7 endpoint {where}: "
@@ -137,22 +147,44 @@ def _hl7_module() -> Any:
 
 
 def _parse(text: str) -> Any:
-    """Parse ER7 text, tolerating CRLF or LF segment ends. Never echoes content."""
+    """Parse ER7 text, tolerating CRLF or LF segment ends. Never echoes content.
+
+    Masking goes by segment name and field number, so text where those cannot
+    be trusted is refused: a stray line break would move the rest of a segment
+    to a line of its own, under a name no mask matches."""
     hl7 = _hl7_module()
-    cleaned = text.replace("\r\n", "\r").replace("\n", "\r").strip("\x0b\x1c\r ")
+    cleaned = text.replace("\r\n", "\r").strip("\x0b\x1c\r\n ")
+    if "\r" not in cleaned:
+        cleaned = cleaned.replace("\n", "\r")
+    if "\n" in cleaned:
+        raise AdapterError("The HL7 message mixes line feeds with carriage-return segment ends.")
     if not cleaned.startswith("MSH"):
         raise AdapterError("The text is not an HL7 v2 message: it must start with an MSH segment.")
     try:
-        return hl7.parse(cleaned)
+        message = hl7.parse(cleaned)
     except Exception as exc:
         raise AdapterError("The text could not be parsed as an HL7 v2 message.") from exc
+    if not all(_SEGMENT_NAME.fullmatch(str(segment[0])) for segment in message):
+        raise AdapterError("The HL7 message has a line that is not a segment.")
+    return message
 
 
-def _field(segment: Any, number: int) -> str:
+def _field(segment: Any | None, number: int) -> str:
+    """The raw text of one field, or "" when the segment or the field is missing."""
     try:
-        return str(segment[number])
+        return "" if segment is None else str(segment[number])
     except IndexError:
         return ""
+
+
+def _visible_fields(segment: Any, masked: frozenset[str]) -> dict[str, str]:
+    """The non-empty fields of ``segment`` by number, with ``masked`` ones hidden."""
+    name = str(segment[0])
+    return {
+        str(i): MASKED if f"{name}-{i}" in masked else value
+        for i in range(1, len(segment))
+        if (value := str(segment[i])) != ""
+    }
 
 
 def _first_segment(message: Any, name: str) -> Any | None:
@@ -163,30 +195,31 @@ def _first_segment(message: Any, name: str) -> Any | None:
         return None
 
 
-def _summarize(message: Any, max_segments: int) -> dict[str, Any]:
+def _summarize(message: Any, max_segments: int, masked: frozenset[str]) -> dict[str, Any]:
     """Segments as `{"name", "fields": {"<n>": raw text}}`. Field numbers are
-    the HL7 ones (MSH-1 is the field separator); empty fields are left out and
-    repetitions, components and escapes are kept as they came."""
-    segments: list[dict[str, Any]] = []
-    for segment in message:
-        if len(segments) >= max_segments:
-            break
-        fields = {
-            str(i): str(segment[i]) for i in range(1, len(segment)) if str(segment[i]) != ""
-        }
-        segments.append({"name": str(segment[0]), "fields": fields})
-    total = len(list(message))
-    msh = message.segment("MSH")
-    ack = _first_segment(message, "MSA")
-    qak = _first_segment(message, "QAK")
+    the HL7 ones (MSH-1 is the field separator); empty fields are left out,
+    ``masked`` paths are replaced, and repetitions, components and escapes are
+    kept as they came."""
+
+    def header(name: str) -> dict[str, str] | None:
+        segment = _first_segment(message, name)
+        return None if segment is None else _visible_fields(segment, masked)
+
+    msh = header("MSH") or {}
+    ack = header("MSA")
+    qak = header("QAK")
+    total = len(message)
     return {
-        "message_type": _field(msh, 9),
-        "message_control_id": _field(msh, 10),
-        "acknowledgement_code": _field(ack, 1) if ack is not None else None,
-        "query_status": _field(qak, 2) if qak is not None else None,
+        "message_type": msh.get("9", ""),
+        "message_control_id": msh.get("10", ""),
+        "acknowledgement_code": None if ack is None else ack.get("1", ""),
+        "query_status": None if qak is None else qak.get("2", ""),
         "segment_count": total,
-        "truncated": total > len(segments),
-        "segments": segments,
+        "truncated": total > max_segments,
+        "segments": [
+            {"name": str(segment[0]), "fields": _visible_fields(segment, masked)}
+            for segment in message[:max_segments]
+        ],
     }
 
 
@@ -212,7 +245,21 @@ class Hl7Adapter(BaseAdapter):
         other one, undeclared arguments included; nothing when redaction is off."""
         return {"audit_log_arguments": loggable} if self.settings.redact_audit_arguments else {}
 
+    def _phi_note(self, subject: str) -> str:
+        """What a tool description says about the patient data in its result."""
+        masked = ", ".join(sorted(self.settings.masked_fields))
+        hidden = f" These fields are returned as {MASKED}: {masked}." if masked else ""
+        return f"{subject} is patient data (PHI).{hidden}"
+
     def discover_tools(self) -> list[ToolDefinition]:
+        if self.settings.queries and not self.settings.tls:
+            logger.warning(
+                "Adapter '%s': tls is off, so patient data travels to and from %s:%d unencrypted. "
+                "Set tls: true if the endpoint supports it.",
+                self.adapter_id,
+                self.settings.host,
+                self.settings.port,
+            )
         tools = [self._query_tool(query) for query in self.settings.queries]
         if self.settings.enable_parse_tool:
             tools.append(self._parse_tool())
@@ -247,7 +294,7 @@ class Hl7Adapter(BaseAdapter):
         )
         return ToolDefinition(
             name=name,
-            description=f"{text} Read-only. The response is patient data (PHI).",
+            description=f"{text} Read-only. {self._phi_note('The response')}",
             input_schema={
                 "type": "object",
                 "properties": properties,
@@ -267,8 +314,8 @@ class Hl7Adapter(BaseAdapter):
             name=self._parse_tool_name,
             description=(
                 "Parse an HL7 v2 message you already have (pipe-delimited text) into "
-                "segments and fields. Makes no network call. The message is patient "
-                "data (PHI)."
+                "segments and fields. Makes no network call. "
+                + self._phi_note("The message")
             ),
             input_schema={
                 "type": "object",
@@ -303,7 +350,29 @@ class Hl7Adapter(BaseAdapter):
     def _parse_message(self, text: str) -> dict[str, Any]:
         if len(text.encode("utf-8")) > self.settings.max_response_bytes:
             raise AdapterError("The message is larger than max_response_bytes.")
-        return _summarize(_parse(text), self.settings.max_segments)
+        return self._result(_parse(text))
+
+    def _result(self, message: Any) -> dict[str, Any]:
+        return _summarize(message, self.settings.max_segments, self.settings.masked_fields)
+
+    def _tls_context(self) -> ssl.SSLContext | None:
+        """The TLS settings for one connection, or None for plain TCP."""
+        if not self.settings.tls:
+            return None
+        try:
+            ca_file, cert_file, key_file = self.settings.resolve_tls_files()
+            context = ssl.create_default_context(cafile=ca_file)
+            if cert_file is not None:
+                # Without a password, an encrypted key would prompt on the
+                # terminal and block the server; an empty one makes it an error.
+                context.load_cert_chain(cert_file, key_file, password="")
+        except OSError as exc:  # a file that can't be read or isn't valid PEM
+            raise AdapterError(
+                f"Could not load the HL7 TLS files: {exc.strerror or type(exc).__name__}"
+            ) from exc
+        except ValueError as exc:  # an unset env var or missing file
+            raise AdapterError(str(exc)) from exc
+        return context
 
     async def _run_query(self, query: Hl7QuerySettings, arguments: dict[str, Any]) -> dict[str, Any]:
         control_id = uuid.uuid4().hex[:20]
@@ -319,7 +388,7 @@ class Hl7Adapter(BaseAdapter):
             mllp_frame(message),
             timeout=self.settings.timeout_seconds,
             max_bytes=self.settings.max_response_bytes,
-            use_tls=self.settings.tls,
+            tls_context=self._tls_context(),
         )
         try:
             text = body.decode("utf-8")
@@ -330,7 +399,11 @@ class Hl7Adapter(BaseAdapter):
             ) from exc
         parsed = _parse(text)
         self._check_answers(parsed, control_id)
-        return _summarize(parsed, self.settings.max_segments)
+        result = self._result(parsed)
+        if _field(_first_segment(parsed, "QAK"), 2) == _NO_DATA_QUERY_STATUS:
+            # Only the envelope and an echo of the query are left; "no match" is all it says.
+            result.update(segment_count=0, truncated=False, segments=[])
+        return result
 
     @staticmethod
     def _check_answers(parsed: Any, control_id: str) -> None:
@@ -344,8 +417,7 @@ class Hl7Adapter(BaseAdapter):
             raise AdapterError(f"The HL7 endpoint rejected the query (acknowledgement code {code}).")
         if code not in _ACCEPTED_ACK_CODES:
             raise AdapterError("The HL7 reply has no valid acknowledgement code in MSA-1.")
-        qak = _first_segment(parsed, "QAK")
-        status = _field(qak, 2) if qak is not None else None
+        status = _field(_first_segment(parsed, "QAK"), 2)
         if status in _REJECTED_QUERY_STATUS:
             raise AdapterError(f"The HL7 endpoint could not run the query (query status {status}).")
         if _field(ack, 2) != control_id:

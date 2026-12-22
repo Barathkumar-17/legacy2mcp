@@ -965,6 +965,116 @@ def test_two_groups_on_each_other_is_a_cycle_not_a_hang():
     assert [e.name for e in result.entry_points] == ["cli run"]
 
 
+@pytest.mark.parametrize(("code", "expected"), [
+    pytest.param("""
+        import click
+        from mainmod import cli
+
+        @click.group()
+        def db():
+            pass
+
+        @db.group("schema")
+        def schema():
+            pass
+
+        @schema.command()
+        def show():
+            pass
+
+        cli.add_command(db, "database")
+    """, ['cli show'], id="root_added_to_an_imported_parent"),
+    pytest.param("""
+        import typer
+        from tmainmod import app
+
+        sub = typer.Typer()
+        deep = typer.Typer()
+        sub.add_typer(deep, name="deep")
+
+        @deep.command()
+        def ls():
+            pass
+
+        def register():
+            app.add_typer(sub, name="tools")
+    """, ['cli ls'], id="typer_sub_app_added_inside_a_function"),
+    pytest.param("""
+        import click
+
+        class Prefixed(click.Group):
+            def add_command(self, cmd, name=None):
+                name = "x-" + (name or cmd.name)
+                super().add_command(cmd, name)
+
+        @click.group(cls=Prefixed)
+        def cli():
+            pass
+
+        @cli.group()
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+    """, ['cli ls'], id="add_command_override_reassigning_the_name"),
+    pytest.param("""
+        import click
+
+        class G(click.Group):
+            def group(self, *args, **kwargs):
+                return super().group(*args, **kwargs)
+
+        @click.group(cls=G)
+        def cli():
+            pass
+
+        @cli.group()
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+    """, ['cli ls'], id="group_class_with_its_own_group_method"),
+    pytest.param("""
+        import click
+        from basemod import BaseCLI
+
+        class Cli(BaseCLI):
+            def add_command(self, cmd, name=None):
+                super().add_command(cmd, (name or cmd.name).upper())
+
+        @click.group(cls=Cli)
+        def cli():
+            pass
+
+        @cli.group()
+        def apps():
+            pass
+
+        @apps.command()
+        def ls():
+            pass
+    """, ['cli ls'], id="cls_on_a_base_not_named_like_a_group"),
+    pytest.param("""
+        import typer
+
+        app = typer.Typer()
+        sub = typer.Typer(name="apps")
+        opts = {"name": "tools"}
+        app.add_typer(sub, **opts)
+
+        @sub.command()
+        def ls():
+            pass
+    """, ['cli ls'], id="splat_in_add_typer"),
+])
+def test_guards_against_renames_this_file_can_hide(code, expected):
+    assert [e.name for e in _analyze("cli.py", code).entry_points] == expected
+
+
 def test_deep_cli_group_chain_written_child_first():
     depth = 1500
     lines = ["import click", ""]

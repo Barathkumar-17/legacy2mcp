@@ -29,25 +29,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **`analyze` names click and typer commands with their group** (#184):
   a command on `@cli.group("apps")` is now reported as `cli apps list`
-  instead of `cli list`, nested groups add every level
-  (`cli hosting apps list`), and typer sub-apps added with
-  `app.add_typer(sub, name="apps")` or `typer.Typer(name="apps")` do the
-  same. Commands on two groups usually no longer share a name or need a
-  `-2` flow id. Where the group's name can't be known for sure from the
-  file, its commands keep today's `cli <name>`: a name from a variable or
-  `**kwargs`, a module-level name bound more than once, a group attached by
-  hand (`add_command`, a loop, `commands=[...]`), a group that a same-named
-  sibling may replace, a group named from a function that a non-click
-  decorator wraps, or a name that click or typer versions spell differently
-  (a function ending in `_cmd`, `_command`, `_group` or `_grp`). A file that
+  instead of `cli list`, nested groups add every level (`cli hosting apps
+  list`), and typer sub-apps added with `app.add_typer(sub, name="apps")` or
+  `typer.Typer(name="apps")` do the same. Commands on two groups usually no
+  longer share a name or need a `-2` flow id. Where the group's name can't
+  be known for sure from the file, its commands keep today's `cli <name>`: a
+  name from a variable or `**kwargs`, a module-level name bound more than
+  once, a group attached by hand (`add_command`, a loop, `commands=[...]`),
+  a group that a same-named sibling may replace, a group whose parent isn't
+  a decorated group or typer app in the file (an imported `cli`,
+  `click.Group()`), a group named from a function that a non-click decorator
+  wraps, or a name that click or typer versions spell differently (a
+  function ending in `_cmd`, `_command`, `_group` or `_grp`). A file that
   uses `.commands` or `.registered_groups` (or `setattr` on them or on a
-  name), a star import, a `**` splat or a `cls=` alias in a group call, a
-  `group_class` that isn't a class in the file, or defines a group class
-  with its own `__init__`, `command`/`group` method, `self.name` or renaming
-  `add_command`, keeps today's names for all its groups. Only one file is
-  read for now: a group that another file re-attaches or renames keeps the
-  name it has in its own file. Flow ids for grouped commands change;
-  re-export selections after re-running `analyze`.
+  name), a star import, the call form `cli.command("x")(fn)`, a `**` splat
+  or a `cls=` alias in a group call, a `group_class` that isn't a class in
+  the file, or defines a group class with its own `__init__`,
+  `command`/`group` method, `self.name` or renaming `add_command`, keeps
+  today's names for all its groups. Only one file is read for now: a group
+  that another file re-attaches or renames keeps the name it has in its own
+  file. Flow ids for grouped commands change; re-export selections after
+  re-running `analyze`.
 
 ## [0.10.0] - 2026-12-21
 

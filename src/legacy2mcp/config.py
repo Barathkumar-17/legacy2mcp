@@ -1583,8 +1583,8 @@ class EdiAdapterSettings(BaseModel):
 
 # Characters that would change the shape of an HL7 v2 message if they appeared in
 # a value spliced into one: the field, component, repetition, escape and
-# sub-component separators, and every control character (segment terminator,
-# MLLP framing bytes and the rest).
+# sub-component separators, every control character (segment terminator, MLLP
+# framing bytes and the rest), and lone surrogates, which UTF-8 cannot encode.
 _HL7_SEPARATORS = frozenset("|^~\\&")
 _HL7_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 # A field path as written in the HL7 standard: "PID-19" is field 19 of every PID segment.
@@ -1601,7 +1601,8 @@ def hl7_unsafe_character(text: str, *, allow_components: bool = False) -> str | 
     for char in text:
         if char == "^" and allow_components:
             continue
-        if char in _HL7_SEPARATORS or ord(char) < 32 or 127 <= ord(char) < 160:
+        code = ord(char)
+        if char in _HL7_SEPARATORS or code < 32 or 127 <= code < 160 or 0xD800 <= code <= 0xDFFF:
             return char
     return None
 
@@ -1646,6 +1647,8 @@ class Hl7QueryParamSettings(BaseModel):
         if value is not None:
             try:
                 re.compile(value)
+                # The tool's JSON Schema wraps it like this, which a leading (?i) breaks.
+                re.compile(f"^(?:{value})$")
             except re.error as exc:
                 raise ValueError(f"pattern is not a valid regular expression: {exc}") from exc
         return value
@@ -1731,7 +1734,7 @@ class Hl7AdapterSettings(BaseModel):
     # flag exists so every adapter reads the same, and has no effect today:
     # there is no write tool to turn on.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=10.0, gt=0)
+    timeout_seconds: float = Field(default=10.0, gt=0, le=600)
     # Largest MLLP response (and largest message to parse), in bytes.
     max_response_bytes: int = Field(default=1_048_576, ge=1024)
     # Segments returned per message; the rest are counted and flagged.
@@ -1760,8 +1763,13 @@ class Hl7AdapterSettings(BaseModel):
     @classmethod
     def _valid_host(cls, value: str) -> str:
         stripped = value.strip()
-        if not stripped or any(c.isspace() or c in "/@?#" for c in stripped):
-            raise ValueError("host must be a bare host name or IP address.")
+        # One colon is a port left in the host; an IPv6 address has at least two.
+        if (
+            not stripped
+            or any(c.isspace() or c in "/@?#" for c in stripped)
+            or stripped.count(":") == 1
+        ):
+            raise ValueError("host must be a bare host name or IP address, without the port.")
         return stripped
 
     @field_validator(
@@ -1769,8 +1777,9 @@ class Hl7AdapterSettings(BaseModel):
     )
     @classmethod
     def _plain_identity(cls, value: str) -> str:
-        if hl7_unsafe_character(value) is not None:
-            raise ValueError("must not contain HL7 separators or control characters.")
+        # These fields may have components: namespace^universal id^type.
+        if hl7_unsafe_character(value, allow_components=True) is not None:
+            raise ValueError("must not contain HL7 separators other than '^', or control characters.")
         return value.strip()
 
     @field_validator("mask_fields")

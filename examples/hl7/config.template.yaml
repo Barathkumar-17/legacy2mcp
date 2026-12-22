@@ -48,12 +48,14 @@ adapters:
       receiving_facility: ""
       hl7_version: "2.5"
       queries:
-        # QBP^Q22 "Find Candidates": the values land in QPD-3, QPD-4, ...
+        # A QBP query your endpoint defines: the values land in QPD-3, QPD-4, ...
+        # Values cannot contain ^ or ~, so an IHE PDQ query (@PID.3.1^123) cannot
+        # be sent.
         - name: find_patient
           message_type: QBP
           trigger_event: Q22
           message_structure: QBP_Q21
-          query_name: "IHE PDQ Query"        # QPD-1
+          query_name: "PATIENT_LOOKUP"       # QPD-1, as your endpoint names it
           max_rows: 20                        # upper bound for the `limit` argument
           description: Find patients by medical record number or family name.
           params:

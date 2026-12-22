@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -124,6 +125,7 @@ def test_parse_tool_can_be_turned_off_and_redaction_too():
         {"params": [{"name": "a", "field": 3}, {"name": "b", "field": 3}]},
         {"params": [{"name": "a", "field": 3}, {"name": "a", "field": 4}]},
         {"params": [{"name": "a", "field": 3, "pattern": "("}]},
+        {"params": [{"name": "a", "field": 3, "pattern": "a)|(?:b"}]},
         {"surprise": True},
     ],
 )
@@ -154,6 +156,9 @@ def test_qry_parameters_must_use_free_qrd_fields(bad):
         {"host": ""},
         {"host": "http://emr.example"},
         {"host": "emr host"},
+        {"host": "emr.example:2575"},
+        {"timeout_seconds": float("inf")},
+        {"timeout_seconds": 601},
         {"port": 0},
         {"port": 70000},
         {"sending_application": "A|B"},
@@ -195,11 +200,11 @@ def test_build_adapter_returns_hl7_adapter_and_rejects_wrong_type():
 
 def test_qbp_query_sends_a_well_formed_message_and_returns_parsed_segments():
     with FakeMllpEndpoint(_answering()) as endpoint:
-        adapter = Hl7Adapter("hl7", _settings(endpoint, receiving_application="EMR"))
+        adapter = Hl7Adapter("hl7", _settings(endpoint, receiving_application="EMR^1.2.3^ISO"))
         result = _call(adapter, "hl7_query_patient", {"patient_id": PATIENT, "limit": 3})
 
     sent = endpoint.requests[0].split("\r")
-    assert sent[0].startswith("MSH|^~\\&|LEGACY2MCP|LEGACY2MCP|EMR||")
+    assert sent[0].startswith("MSH|^~\\&|LEGACY2MCP|LEGACY2MCP|EMR^1.2.3^ISO||")
     assert field(endpoint.requests[0], "MSH", 9) == "QBP^Q22^QBP_Q21"
     assert field(endpoint.requests[0], "MSH", 12) == "2.5"
     ctrl = field(endpoint.requests[0], "MSH", 10)
@@ -268,7 +273,7 @@ def test_large_answers_are_cut_at_max_segments():
 
 @pytest.mark.parametrize(
     "bad_value",
-    ["A|B", "A^B", "A~B", "A\\B", "A&B", "A\rPID|1", "A\nB", "A\x0bB", "A\x1cB", "A\x00B"],
+    ["A|B", "A^B", "A~B", "A\\B", "A&B", "A\rPID|1", "A\nB", "A\x0bB", "A\x1cB", "A\x00B", "A\ud800"],
 )
 def test_values_with_hl7_syntax_never_reach_the_wire(bad_value):
     with FakeMllpEndpoint(_answering()) as endpoint:
@@ -376,6 +381,33 @@ def test_reply_without_an_end_block_times_out(end):
         finally:
             release.set()
     assert PATIENT not in str(err.value)
+
+
+def test_slow_reply_cannot_outlast_the_timeout():
+    # Every byte arrives well within the limit; only a total deadline stops this.
+    slow = b"\x0bMSH|^~\\&|" + b"X" * 200
+    with FakeMllpEndpoint(lambda r: slow, drip=0.05) as endpoint:
+        adapter = Hl7Adapter("hl7", _settings(endpoint, timeout_seconds=0.4))
+        started = time.monotonic()
+        with pytest.raises(AdapterError, match="did not answer in time"):
+            _call(adapter, "hl7_query_patient", {"patient_id": PATIENT})
+    assert time.monotonic() - started < 3
+
+
+def test_endless_reply_is_cut_off_at_the_size_limit():
+    release = threading.Event()
+    with FakeMllpEndpoint(lambda r: b"\x0b" + b"x" * 5000, hold_open=release) as endpoint:
+        adapter = Hl7Adapter("hl7", _settings(endpoint, max_response_bytes=1024))
+        try:
+            with pytest.raises(AdapterError, match="max_response_bytes"):
+                _call(adapter, "hl7_query_patient", {"patient_id": PATIENT})
+        finally:
+            release.set()
+
+
+def test_host_name_that_cannot_be_encoded_is_an_adapter_error():
+    with pytest.raises(AdapterError, match="Could not exchange"):
+        _call(Hl7Adapter("hl7", _settings(host="a..b")), "hl7_query_patient", {"patient_id": PATIENT})
 
 
 def test_oversized_reply_is_refused():
@@ -529,7 +561,6 @@ def test_mutual_tls_sends_the_client_certificate(pki, monkeypatch):
         ({"HL7_CA": "/no/such/file.pem"}, "'HL7_CA' does not exist"),
         ({"HL7_CA": "not_pem"}, "Could not load the HL7 TLS files"),
         ({"HL7_CERT": "not_pem"}, "Could not load the HL7 TLS files"),
-        # Must fail rather than ask for the password on the server's terminal.
         ({"HL7_KEY": "encrypted_key"}, "Could not load the HL7 TLS files"),
     ],
 )
@@ -546,6 +577,20 @@ def test_bad_tls_files_are_a_clear_error_without_the_path(pki, monkeypatch, env,
                       tls_client_cert_env="HL7_CERT", tls_client_key_env="HL7_KEY")
     assert ".pem" not in str(err.value) and ".key" not in str(err.value)
     assert endpoint.requests == []
+
+
+def test_encrypted_client_key_never_prompts_on_the_terminal(pki, monkeypatch):
+    monkeypatch.setenv("HL7_CERT", pki.client_cert)
+    monkeypatch.setenv("HL7_KEY", pki.encrypted_key)
+    passwords = []
+
+    def load(self, certfile, keyfile=None, password=None):
+        passwords.append(password)
+
+    monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", load)
+    Hl7Adapter("hl7", _settings(
+        tls=True, tls_client_cert_env="HL7_CERT", tls_client_key_env="HL7_KEY"))._tls_context()
+    assert passwords == [""]  # None would make OpenSSL ask
 
 
 @pytest.mark.parametrize(
@@ -612,7 +657,7 @@ def test_parse_message_accepts_common_line_endings_and_framing(text):
     assert result["segments"][1]["fields"]["5"] == "DOE^JANE~ROE^J"
 
 
-@pytest.mark.parametrize("text", ["PID|1", "hello", "  ", "\r\r"])
+@pytest.mark.parametrize("text", ["PID|1", "hello", "  ", "\r\r", "MSH|^~\\&|\ud800"])
 def test_parse_message_rejects_text_that_is_not_hl7(text):
     with pytest.raises(AdapterError):
         _call(Hl7Adapter("hl7", _settings()), "hl7_parse_message", {"message": text})
@@ -693,6 +738,9 @@ def test_query_results_are_masked():
         # A stray line feed in PID-11, which would leave PID-19 in a line of its own.
         SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\nFLAT 2"),
         SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\rFLAT 2"),
+        # The rest of the line can look like a segment, in any line-ending style.
+        SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\rUSA|"),
+        SENSITIVE_MESSAGE.replace("1 MAIN ST", "1 MAIN ST\rUSA|").replace("\r", "\n"),
         # A second header with other separators: the PID after it is not split.
         MESSAGE + SENSITIVE_MESSAGE.replace("|", "#"),
         SENSITIVE_MESSAGE.replace("PID|", " PID|"),
@@ -703,6 +751,11 @@ def test_text_that_would_slip_past_the_mask_is_refused(text):
     with pytest.raises(AdapterError) as err:
         _parse_sensitive(text)
     assert SSN not in str(err.value) and "MAIN" not in str(err.value)
+
+
+def test_site_defined_segments_are_accepted():
+    _, fields = _parse_sensitive(MESSAGE + "ZPD|1|local\r")
+    assert fields["ZPD"]["2"] == "local"
 
 
 @pytest.mark.parametrize("path", ["PID", "PID-0", "pid-19", "PID.19", "PID-19.1", "PID-19\n", ""])
@@ -776,9 +829,21 @@ def test_undeclared_arguments_are_redacted_too(tmp_path):
         with pytest.raises(ValueError):  # not in the schema
             asyncio.run(app._dispatch("hl7_query_patient",
                                       {"patient_id": PATIENT, "patient_name": "DOE"}))
-    assert _events(audit)[0]["arguments"] == {
-        "patient_id": "[redacted]", "patient_name": "[redacted]"}
+        with pytest.raises(ValueError):  # the caller chose this name
+            asyncio.run(app._dispatch("hl7_query_patient", {"DOE-JANE": "x"}))
+    events = _events(audit)
+    assert events[0]["arguments"] == {"patient_id": "[redacted]", "[undeclared]": "[redacted]"}
+    assert events[2]["arguments"] == {"[undeclared]": "[redacted]"}
     assert "DOE" not in audit.read_text()
+
+
+@pytest.mark.parametrize("limit", ["SSN 999-12-3456", 999123456, True, None, ["999-12-3456"]])
+def test_a_limit_that_is_not_a_valid_limit_is_redacted(tmp_path, limit):
+    with FakeMllpEndpoint(_answering()) as endpoint:
+        app, audit = _app(tmp_path, endpoint)
+        with pytest.raises(ValueError):
+            asyncio.run(app._dispatch("hl7_query_patient", {"patient_id": PATIENT, "limit": limit}))
+    assert _events(audit)[0]["arguments"]["limit"] == "[redacted]"
 
 
 def test_redaction_can_be_turned_off(tmp_path):

@@ -416,16 +416,21 @@ what comes back. Everything it handles is protected health information (PHI).
    that is not masked is visible to the AI client**, and to the model and whatever
    that client keeps: name, date of birth, address and results included, by default.
    Masking goes by segment and field number, so text in which those cannot be
-   trusted (a stray line break inside a segment, a line that is not a segment) is
-   refused. It does not search values: a social security number sent somewhere
-   else, such as an `SS` identifier in `PID-3` or free text in `NTE-3`, is not
-   recognised, so mask those fields if your system does that.
+   trusted is refused: line feeds mixed with carriage-return segment ends, or a
+   line that starts with neither a standard segment name nor a `Z` one. That
+   catches most stray line breaks inside a segment, but not one where the rest of
+   the line happens to start with a valid segment name.
+   It does not search values: a social security number sent somewhere
+   else, such as an `SS` identifier in `PID-3`, free text in `NTE-3`, or a query
+   parameter the reply repeats in `QPD`, is not recognised, so mask those fields
+   if your system does that.
 6. **Audit log.** The server logs each call's tool, identity, time and outcome.
    By default (`redact_audit_arguments: true`) the argument *names* are logged and
    the *values* are replaced with `[redacted]`: patient identifiers in a query,
-   and the whole message given to `parse_message`. Only `limit` is logged as-is;
-   an argument the tool does not declare is redacted too, since the call is logged
-   before the schema check rejects it. A schema-validation failure is
+   and the whole message given to `parse_message`. Only a valid
+   `limit` is logged as-is. The call is logged before the schema check rejects it,
+   so a `limit` that is not one is redacted, and an argument the tool does not
+   declare is logged as `[undeclared]`, without its name or value. A schema-validation failure is
    logged without the message text, which would quote the value. Error messages
    never contain message content. With `redact_audit_arguments: false` the
    values are logged as-is, like any other adapter.

@@ -62,7 +62,21 @@ _REJECTED_QUERY_STATUS = frozenset({"AE", "AR"})
 # QAK-2 status for a query that ran and matched nothing.
 _NO_DATA_QUERY_STATUS = "NF"
 
-_SEGMENT_NAME = re.compile(r"[A-Z][A-Z0-9]{2}")
+# The segments HL7 v2.1 to v2.8 define. Sites name their own ones Z...
+_STANDARD_SEGMENTS = frozenset(
+    """
+    ABS ACC ADD ADJ AFF AIG AIL AIP AIS AL1 APR ARQ ARV AUT BHS BLC BLG BPO BPX BTS BTX BUI
+    CDM CDO CER CM0 CM1 CM2 CNS CON CSP CSR CSS CTD CTI DB1 DG1 DMI DON DPS DRG DSC DSP
+    ECD ECR EDU EQL EQP EQU ERQ ERR EVN FAC FHS FT1 FTS GOL GP1 GP2 GT1 IAM IAR IIM ILT
+    IN1 IN2 IN3 INV IPC IPR ISD ITM IVC IVT LAN LCC LCH LDP LOC LRL MCP MFA MFE MFI MRG
+    MSA MSH NCK NDS NK1 NPU NSC NST NTE OBR OBX ODS ODT OM1 OM2 OM3 OM4 OM5 OM6 OM7 OMC
+    ORC ORG ORO OVR PAC PCE PCR PD1 PDA PDC PEO PES PID PKG PM1 PMT PR1 PRA PRB PRC PRD
+    PRT PSG PSH PSL PSS PTH PV1 PV2 PYE QAK QID QPD QRD QRF QRI RCP RDF RDT REL RF1 RFI
+    RGS RMI ROL RQ1 RQD RX1 RXA RXC RXD RXE RXG RXO RXR RXV SAC SCD SCH SCP SDD SFT SGH
+    SGT SHP SID SLT SPM SPR STF STZ TCC TCD TQ1 TQ2 TXA UAC UB1 UB2 URD URS VAR VND VTQ
+    """.split()
+)
+_SITE_SEGMENT = re.compile(r"Z[A-Z0-9]{2}")
 MASKED = "[masked]"
 
 _LIMIT_ARGUMENT = "limit"
@@ -84,8 +98,8 @@ def mllp_exchange(
 ) -> bytes:
     """Send one framed message and return the body of the first framed reply.
 
-    ``timeout`` covers the whole exchange: connecting, the TLS handshake,
-    sending, and reading up to the MLLP end block. Raises AdapterError for a
+    ``timeout`` covers connecting, the TLS handshake, sending, and reading up
+    to the MLLP end block, but not the DNS lookup. Raises AdapterError for a
     connection problem, a reply that is not MLLP, a reply cut short, or one
     larger than ``max_bytes``. Never echoes the payload or the reply."""
     where = f"{host}:{port}"
@@ -123,17 +137,14 @@ def mllp_exchange(
                     )
     except TimeoutError as exc:
         raise AdapterError(f"The HL7 endpoint {where} did not answer in time.") from exc
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:  # UnicodeError: a host name IDNA can't encode
         raise AdapterError(
             f"Could not exchange a message with the HL7 endpoint {where}: "
             f"{type(exc).__name__}: {exc}"
         ) from exc
     if not buffer.startswith(MLLP_START):
         raise AdapterError(f"The reply from {where} is not an MLLP frame.")
-    body = buffer[len(MLLP_START) : buffer.index(MLLP_END)]
-    if len(body) > max_bytes:
-        raise AdapterError(f"The HL7 reply from {where} is larger than max_response_bytes.")
-    return body
+    return buffer[len(MLLP_START) : buffer.index(MLLP_END)]
 
 
 def _hl7_module() -> Any:
@@ -144,6 +155,10 @@ def _hl7_module() -> Any:
             "The hl7 adapter needs the hl7 package: pip install 'legacy2mcp[hl7]'"
         ) from exc
     return hl7
+
+
+def _is_segment_name(name: str) -> bool:
+    return name in _STANDARD_SEGMENTS or _SITE_SEGMENT.fullmatch(name) is not None
 
 
 def _parse(text: str) -> Any:
@@ -164,8 +179,8 @@ def _parse(text: str) -> Any:
         message = hl7.parse(cleaned)
     except Exception as exc:
         raise AdapterError("The text could not be parsed as an HL7 v2 message.") from exc
-    if not all(_SEGMENT_NAME.fullmatch(str(segment[0])) for segment in message):
-        raise AdapterError("The HL7 message has a line that is not a segment.")
+    if not all(_is_segment_name(str(segment[0])) for segment in message):
+        raise AdapterError("The HL7 message has a line that is not a known segment.")
     return message
 
 
@@ -341,14 +356,19 @@ class Hl7Adapter(BaseAdapter):
 
     async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
         if tool_name == self._parse_tool_name and self.settings.enable_parse_tool:
-            return self._parse_message(arguments["message"])
+            # Parsing a large message takes seconds; other calls must not wait for it.
+            return await asyncio.to_thread(self._parse_message, arguments["message"])
         query = self._queries.get(tool_name)
         if query is None:
             raise AdapterError(f"Unknown tool '{tool_name}'.")
         return await self._run_query(query, arguments)
 
     def _parse_message(self, text: str) -> dict[str, Any]:
-        if len(text.encode("utf-8")) > self.settings.max_response_bytes:
+        try:
+            size = len(text.encode("utf-8"))
+        except UnicodeEncodeError as exc:
+            raise AdapterError("The message is not valid Unicode text.") from exc
+        if size > self.settings.max_response_bytes:
             raise AdapterError("The message is larger than max_response_bytes.")
         return self._result(_parse(text))
 
@@ -390,6 +410,10 @@ class Hl7Adapter(BaseAdapter):
             max_bytes=self.settings.max_response_bytes,
             tls_context=self._tls_context(),
         )
+        return await asyncio.to_thread(self._read_answer, body, control_id)
+
+    def _read_answer(self, body: bytes, control_id: str) -> dict[str, Any]:
+        """Decode, parse and check one reply, and return what the caller may see of it."""
         try:
             text = body.decode("utf-8")
         except UnicodeDecodeError as exc:

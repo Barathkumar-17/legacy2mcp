@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   their arguments as PHI: the audit log keeps argument names but not values, apart
   from `limit` (`redact_audit_arguments`, on by default), through a new
   `audit_log_arguments` tool-metadata hook any adapter can use: it names the only
-  values that may be logged, so an undeclared argument is redacted too. The `hl7`
+  values that may be logged, and only while they fit the tool's schema. The `hl7`
   parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
   fake MLLP endpoint only, not a real HL7 engine (Mirth, Rhapsody, Cloverleaf).
 - **MQTT adapter** (#110): a new `type: mqtt` adapter for telemetry. Each

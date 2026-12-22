@@ -1278,7 +1278,7 @@ adapters:
         - name: find_patient
           message_type: QBP
           trigger_event: Q22
-          query_name: "IHE PDQ Query"
+          query_name: "PATIENT_LOOKUP"   # the name your endpoint gives the query
           max_rows: 20
           params:
             - name: patient_id
@@ -1311,7 +1311,8 @@ to the AI client**, so list the ones it does not need.
 The model never sends message text. Parameter values go into one field each
 (`QPD-3` and up for QBP, `QRD-8` to `QRD-12` except `QRD-9` for QRY), and a value
 containing `| ^ ~ \ &` or a control character is refused, so it cannot add a
-field, segment or message. The adapter only sends the query message types QBP and
+field, segment or message. That also means a query whose values need components, such
+as the `@PID.3.1^123` parameters of an IHE PDQ query, cannot be sent. The adapter only sends the query message types QBP and
 QRY: an ADT, ORM or any other type is rejected when the config loads. v1 has no
 write tool, so `allow_write_operations` is accepted but turns nothing on.
 
@@ -1321,9 +1322,10 @@ reply to a different message, a reply that is not MLLP, a timeout and a
 connection failure all raise an error that names the problem and the endpoint but
 never quotes the message. `NF` (no data found) is an empty result, not an error:
 `query_status` is `NF` and `segments` is empty. `timeout_seconds` covers the whole
-exchange, so a reply whose MLLP end block never arrives also times out. A message
-with a stray line break or a line that is not a segment is refused, because masking
-could not be applied to it reliably.
+exchange apart from the DNS lookup, so a reply whose MLLP end block never arrives
+also times out. A message that mixes line feeds with carriage-return segment ends, or
+has a line that starts with neither a standard segment name nor a `Z` one, is refused,
+because masking could not be applied to it reliably.
 
 **TLS.** With `tls: true` the server's certificate and host name are always checked,
 against the system CAs or the bundle whose path is in the variable named by
@@ -1341,15 +1343,15 @@ allowed, but `legacy2mcp inspect` and `run` warn that patient data is sent unenc
 | `adapters[].config.tls_ca_file_env` | unset | `tls: true` only: env var holding the path of a CA bundle; unset trusts the system CAs |
 | `adapters[].config.tls_client_cert_env` / `.tls_client_key_env` | unset | `tls: true` only: env vars holding a client certificate and unencrypted key path for mutual TLS; set both or neither |
 | `adapters[].config.allow_write_operations` | `false` | accepted for consistency; v1 has no write tool |
-| `adapters[].config.timeout_seconds` | `10` | time limit for one whole query: connect, TLS handshake, send and complete reply |
+| `adapters[].config.timeout_seconds` | `10` | time limit for one whole query: connect, TLS handshake, send and complete reply; at most `600` |
 | `adapters[].config.max_response_bytes` | `1048576` | largest reply (and largest message `parse_message` accepts) |
 | `adapters[].config.max_segments` | `500` | segments returned per message; the rest are counted and `truncated` is set |
 | `adapters[].config.enable_parse_tool` | `true` | offer `parse_message` |
 | `adapters[].config.mask_fields` | `[]` | more fields to return as `[masked]`, e.g. `[PID-11, PID-13]` |
 | `adapters[].config.mask_ssn` | `true` | mask the SSN fields `PID-19`, `NK1-37`, `GT1-12` and `IN2-2` |
 | `adapters[].config.redact_audit_arguments` | `true` | log argument names but not values for these tools (`limit` is the one value kept) |
-| `adapters[].config.sending_application` / `sending_facility` | `LEGACY2MCP` | MSH-3 / MSH-4 |
-| `adapters[].config.receiving_application` / `receiving_facility` | empty | MSH-5 / MSH-6 |
+| `adapters[].config.sending_application` / `sending_facility` | `LEGACY2MCP` | MSH-3 / MSH-4; may have `^` components |
+| `adapters[].config.receiving_application` / `receiving_facility` | empty | MSH-5 / MSH-6; may have `^` components |
 | `adapters[].config.processing_id` | `P` | MSH-11: `P`, `T` or `D` |
 | `adapters[].config.hl7_version` | `2.5` | MSH-12 |
 | `adapters[].config.queries[].name` | — | tool name suffix (letters, digits, `_`) |

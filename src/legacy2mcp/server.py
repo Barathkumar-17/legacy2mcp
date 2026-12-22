@@ -45,7 +45,7 @@ from legacy2mcp.capabilities import (
 )
 from legacy2mcp.config import LEGACY_TOKEN_LABEL, AdapterConfig, Legacy2McpConfig
 from legacy2mcp.http_auth import ROLE_STATE_KEY, BearerTokenMiddleware
-from legacy2mcp.security.audit import AuditLogger
+from legacy2mcp.security.audit import AuditLogger, redact_arguments
 from legacy2mcp.security.authorization import ToolPolicy, short_tool_name
 from legacy2mcp.security.validation import ValidationError, validate_arguments
 
@@ -309,9 +309,13 @@ class Legacy2McpApp:
 
         adapter, tool_def = self._tools[name]
         # A tool that handles sensitive values names the only arguments whose
-        # values may be logged; every other value is redacted, undeclared ones too.
+        # values may be logged; everything else is redacted.
         loggable = tool_def.metadata.get("audit_log_arguments")
-        started_at = self.audit.log_call_start(name, arguments, identity=identity, loggable=loggable)
+        logged_arguments = (
+            arguments if loggable is None
+            else redact_arguments(arguments, tool_def.input_schema, loggable)
+        )
+        started_at = self.audit.log_call_start(name, logged_arguments, identity=identity)
 
         try:
             validate_arguments(arguments, tool_def.input_schema, name)

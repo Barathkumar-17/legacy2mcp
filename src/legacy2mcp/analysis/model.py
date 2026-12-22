@@ -26,6 +26,11 @@ SCHEMA_VERSION = "1"
 # "read" or "write" where that distinction is knowable from the call alone.
 SIDE_EFFECT_KINDS = ("db", "http_out", "email", "payment", "queue", "file", "auth")
 
+# A db effect whose SQL was assembled by interpolating variables keeps the verb
+# and table read from the literal text around them and carries this suffix, so
+# the flow can report the interpolation as a reason of its own.
+INTERPOLATED_SQL_SUFFIX = " (interpolated)"
+
 # Risk levels, lowest to highest. "info" reasons never raise a level.
 RISK_LEVELS = ("read_only", "low_risk_write", "high_risk")
 

@@ -2,7 +2,7 @@
 # Production-shaped template: exposing a legacy database to an AI agent
 # as an MCP server. Dialect can be "postgres", "access", "mssql", "oracle",
 # "sqlite", "mysql" (MySQL and MariaDB), "db2" (Db2 LUW), "teradata", "firebird",
-# "sqlanywhere", "openedge", or "sybase" (SAP ASE) -- the adapter and safety model are the
+# "sqlanywhere", "openedge", "sybase" (SAP ASE), or "informix" -- the adapter and safety model are the
 # same across all dialects; only the driver and SQL dialect details differ under the hood.
 #
 # No arbitrary SQL from the LLM, ever: it can only call select_<table> /
@@ -10,7 +10,7 @@
 # tool whose SQL you write here -- the LLM only ever supplies the
 # placeholder values a query's `params` declare, never SQL text.
 #
-#     pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase
+#     pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase / db-informix
 #     export ORDERS_DB_DSN=...
 #     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
 #     legacy2mcp run     --config config.yaml   # start the MCP server
@@ -25,7 +25,7 @@ adapters:
     type: db
     enabled: true
     config:
-      dialect: postgres  # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase
+      dialect: postgres  # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase | informix
 
       # Connection string / DSN, read from this environment variable at
       # startup -- never put it in this file.
@@ -40,6 +40,7 @@ adapters:
       #   firebird: "inet://user:pass@host:3050/path/to/database.fdb"
       #   sqlanywhere: "UID=app;PWD=secret;Host=db.example:2638;DBN=legacy"
       #   sybase:   an ODBC connection string for the SAP ASE ODBC driver or FreeTDS
+      #   informix: an ODBC connection string for the IBM Informix ODBC driver, or a DSN name
       dsn_env: "ORDERS_DB_DSN"
 
       # Safe by default: insert_<table> and any query below marked

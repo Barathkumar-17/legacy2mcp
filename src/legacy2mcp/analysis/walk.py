@@ -44,6 +44,11 @@ LANGUAGE_BY_EXT = {
     ".sbt": "scala",
     ".rb": "ruby",
     ".rake": "ruby",
+    ".pl": "perl",
+    ".pm": "perl",
+    ".cgi": "perl",
+    ".cfm": "cfml",
+    ".cfc": "cfml",
 }
 
 # Files with no extension that are still source: Play's route table lives at
@@ -62,6 +67,33 @@ DEFAULT_EXCLUDED_DIRS = {
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "e2e"}
 MIGRATION_DIRS = {"migrations", "alembic"}
 MAX_FILE_BYTES = 1_000_000
+
+# Languages whose files are commonly written in a Windows code page rather than
+# UTF-8: a ColdFusion page or component authored on a Windows box is usually
+# Windows-1252, and read as UTF-8 its accented text comes out as replacement
+# characters, which hides the path or table it was written in.
+WINDOWS_1252_LANGUAGES = {"cfml"}
+
+
+def read_source_text(path: Path, language: str) -> str:
+    """A source file as text, decoded the way its language is normally saved.
+
+    UTF-8 first, because that is what a modern file is. A file that is not
+    valid UTF-8 is re-read as Windows-1252 for the languages that are saved
+    that way, and only a file that is not valid in either is read with
+    replacement characters, so one odd byte cannot lose the rest of the file.
+    """
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if language in WINDOWS_1252_LANGUAGES:
+        try:
+            return raw.decode("cp1252")
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("utf-8", errors="replace")
 
 IGNORE_FILE = ".legacy2mcpignore"
 

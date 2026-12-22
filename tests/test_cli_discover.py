@@ -16,6 +16,8 @@ def _args(**overrides) -> argparse.Namespace:
         postman_file=None,
         har_file=None,
         openapi_file=None,
+        fhir_metadata_file=None,
+        fhir_url=None,
         queue_config=None,
         webpage_url=None,
         html_file=None,
@@ -275,6 +277,53 @@ def test_discover_webpage_url_without_bounds_uses_the_crawl_defaults(tmp_path, m
 def test_discover_html_file_and_webpage_url_are_mutually_exclusive(monkeypatch, capsys):
     monkeypatch.setattr(
         sys, "argv", ["legacy2mcp", "discover", "--html-file", "page.html", "--webpage-url", "https://example.com/"]
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli_module.main()
+
+    assert excinfo.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+FHIR_FIXTURE = Path(__file__).parent / "fixtures" / "fhir" / "capability-statement-r4.json"
+
+
+def test_discover_fhir_metadata_file_writes_reviewed_contract(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    contract_path = tmp_path / "contract.yaml"
+
+    _cmd_discover(
+        _args(
+            fhir_metadata_file=str(FHIR_FIXTURE),
+            max_pages=None,
+            max_depth=None,
+            out=str(contract_path),
+            no_chat=True,
+        )
+    )
+
+    contract = load_contract(str(contract_path))
+    assert contract.accept == "application/fhir+json"
+    assert [operation.name for operation in contract.operations] == [
+        "fhir_read_Patient",
+        "fhir_search_Patient",
+        "fhir_read_Observation",
+    ]
+
+
+def test_fhir_sources_are_mutually_exclusive(monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "legacy2mcp",
+            "discover",
+            "--fhir-metadata-file",
+            str(FHIR_FIXTURE),
+            "--fhir-url",
+            "https://fhir.example.test/r4",
+        ],
     )
 
     with pytest.raises(SystemExit) as excinfo:

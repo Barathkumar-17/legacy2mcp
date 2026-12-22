@@ -210,9 +210,11 @@ milestone by milestone in [v2-gap-analysis.md](v2-gap-analysis.md):
   IBM MQ browse and put tools ship alongside them
   ([configuration.md](configuration.md#point-it-at-an-ibm-mq-queue)), so do
   Kafka peek and publish tools
-  ([configuration.md](configuration.md#point-it-at-a-kafka-topic)), and
+  ([configuration.md](configuration.md#point-it-at-a-kafka-topic)) and Amazon
+  SQS depth, peek and publish tools
+  ([configuration.md](configuration.md#point-it-at-an-amazon-sqs-queue)), and
   `init --from-contract` turns a `discover --queue-config` contract into a
-  RabbitMQ one. Still to do: SQS, named exchanges, MQ message properties and `SSLPEER` on the
+  RabbitMQ one. Still to do: named exchanges, MQ message properties and `SSLPEER` on the
   IBM MQ side, and consuming for real (ack/commit) as a write behind
   `allow_write_operations`, opted into per queue. Streaming subscriptions are out
   of scope for request/response tools.

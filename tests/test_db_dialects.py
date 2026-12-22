@@ -18,6 +18,7 @@ from legacy2mcp.adapters.db_dialects import (
     AccessDialect,
     Db2Dialect,
     FirebirdDialect,
+    InformixDialect,
     MySqlDialect,
     OpenEdgeDialect,
     OracleDialect,
@@ -1197,6 +1198,158 @@ def test_sybase_config_accepts_tables_and_rejects_procedures():
         )
 
 
+def _informix_conn(results):
+    conn = FakeProcConnection([])
+    conn.cur = FakeQueuedProcCursor(results)
+    return conn
+
+
+def test_informix_translates_repeated_named_params_and_leaves_commit_to_autocommit():
+    conn = FakeConnection()
+    rows = InformixDialect().execute_named(
+        conn,
+        "SELECT id FROM orders WHERE status = :status OR old_status = :status AND id = :id",
+        {"status": "open", "id": 7},
+    )
+
+    sql, values = conn.cur.calls[0]
+    assert sql == "SELECT id FROM orders WHERE status = ? OR old_status = ? AND id = ?"
+    assert values == ["open", "open", 7]
+    assert rows == [{"id": 1, "status": "open"}]
+    assert not conn.committed
+
+
+def test_informix_quotes_and_qualifies_identifiers():
+    dialect = InformixDialect()
+    assert dialect.quote_ident("order items") == '"order items"'
+    assert dialect.quote_ident('odd"name') == '"odd""name"'
+    assert dialect.qualify("orders", "informix") == '"informix"."orders"'
+    assert dialect.qualify("orders", None) == '"orders"'
+
+
+def test_informix_lists_user_tables_of_the_connecting_user_by_default():
+    conn = FakeProcConnection([("customer",), ("orders",)])
+
+    assert InformixDialect().list_tables(conn, None) == ["customer", "orders"]
+    sql, params = conn.cur.calls[0]
+    assert "FROM systables" in sql
+    assert "t.tabid >= 100" in sql and "t.tabtype = 'T'" in sql
+    assert "TRIM(t.owner) = USER" in sql
+    assert params == ()
+
+    InformixDialect().list_tables(conn, "informix")
+    sql, params = conn.cur.calls[1]
+    assert "TRIM(t.owner) = ?" in sql and "USER" not in sql
+    assert params == ("informix",)
+
+
+def test_informix_decodes_coltype_nulls_defaults_and_composite_descending_key():
+    columns_rows = [
+        (1, "order_num", 6 + 256, None),  # SERIAL NOT NULL
+        (2, "region", 0 + 256, None),  # CHAR NOT NULL
+        (3, "total", 5, None),  # DECIMAL
+        (4, "placed", 7, None),  # DATE
+        (5, "notes", 40, "lvarchar"),  # opaque type, named in sysxtdtypes
+        (6, "shipped", 45, None),  # BOOLEAN
+        (7, "big_id", 53 + 256, None),  # BIGSERIAL NOT NULL
+        (8, "status", 13, None),  # VARCHAR
+        (9, "weird", 99, None),  # a code we don't know
+    ]
+    conn = _informix_conn(
+        [
+            columns_rows,
+            [(8,)],  # sysdefaults: status has a default
+            [(1, -2) + (0,) * 14],  # primary key on order_num, region DESC
+        ]
+    )
+
+    columns = InformixDialect().introspect_columns(conn, "orders", "informix")
+
+    calls = conn.cur.calls
+    assert "syscolumns" in calls[0][0] and "sysxtdtypes" in calls[0][0]
+    assert "TRIM(t.owner) = ?" in calls[0][0]
+    assert calls[0][1] == ("orders", "informix")
+    assert "sysdefaults" in calls[1][0] and calls[1][1] == ("orders", "informix")
+    assert "sysconstraints" in calls[2][0] and "sysindexes" in calls[2][0]
+    assert "k.constrtype = 'P'" in calls[2][0] and "i.part16" in calls[2][0]
+    assert calls[2][1] == ("orders", "informix")
+    assert [(c.name, c.sql_type, c.nullable, c.has_default, c.primary_key) for c in columns] == [
+        ("order_num", "SERIAL", False, True, True),
+        ("region", "CHAR", False, False, True),
+        ("total", "DECIMAL", True, False, False),
+        ("placed", "DATE", True, False, False),
+        ("notes", "LVARCHAR", True, False, False),
+        ("shipped", "BOOLEAN", True, False, False),
+        ("big_id", "BIGSERIAL", False, True, False),
+        ("status", "VARCHAR", True, True, False),
+        ("weird", "99", True, False, False),
+    ]
+
+
+def test_informix_columns_of_a_missing_table_stop_after_one_query():
+    conn = _informix_conn([[]])
+
+    assert InformixDialect().introspect_columns(conn, "nope", None) == []
+    assert len(conn.cur.calls) == 1
+    assert "TRIM(t.owner) = USER" in conn.cur.calls[0][0]
+    assert conn.cur.calls[0][1] == ("nope",)
+
+
+def test_informix_stored_procedures_report_not_supported():
+    with pytest.raises(NotImplementedError, match="Informix"):
+        InformixDialect().introspect_stored_procedures(FakeProcConnection([]), None)
+
+
+@pytest.mark.parametrize(
+    ("dsn", "expected"),
+    [
+        (
+            "Driver={IBM INFORMIX ODBC DRIVER};Host=db.internal;Server=ol_informix;Database=stores;UID=app;PWD=s3cret",
+            "Driver={IBM INFORMIX ODBC DRIVER};Host=db.internal;Server=ol_informix;Database=stores;UID=app;PWD=s3cret;DELIMIDENT=y",
+        ),
+        ("Driver={IBM INFORMIX ODBC DRIVER};DELIMIDENT=n;Database=stores", "Driver={IBM INFORMIX ODBC DRIVER};Database=stores;DELIMIDENT=y"),
+        ("stores_dsn", "DSN=stores_dsn;DELIMIDENT=y"),
+    ],
+)
+def test_informix_connect_turns_on_delimident_and_autocommit(monkeypatch, dsn, expected):
+    calls = []
+    fake_driver = SimpleNamespace(connect=lambda dsn, **kwargs: calls.append((dsn, kwargs)) or "conn")
+    monkeypatch.setitem(sys.modules, "pyodbc", fake_driver)
+
+    assert InformixDialect().connect(dsn, 7.9) == "conn"
+    assert calls == [(expected, {"timeout": 7, "autocommit": True})]
+
+
+def test_informix_imports_pyodbc_only_on_connect(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyodbc", None)
+
+    dialect = build_dialect("informix")
+    assert isinstance(dialect, InformixDialect)
+    with pytest.raises(ImportError):
+        dialect.connect("stores_dsn", 5)
+
+
+def test_informix_config_accepts_tables_and_rejects_procedures():
+    from legacy2mcp.config import DbAdapterSettings
+
+    settings = DbAdapterSettings.model_validate({"dialect": "informix", "dsn_env": "INFORMIX_DSN"})
+    assert settings.dialect == "informix"
+
+    with pytest.raises(ValueError, match="only supported for dialects 'postgres', 'mssql' and 'oracle'"):
+        DbAdapterSettings.model_validate(
+            {"dialect": "informix", "dsn_env": "INFORMIX_DSN", "procedures": [{"name": "close_order"}]}
+        )
+
+
+def test_informix_type_names_map_to_json_schema_types():
+    from legacy2mcp.schema.sql_to_jsonschema import sql_type_to_jsonschema
+
+    assert sql_type_to_jsonschema("SERIAL") == {"type": "integer"}
+    assert sql_type_to_jsonschema("BIGSERIAL") == {"type": "integer"}
+    assert sql_type_to_jsonschema("SMALLFLOAT") == {"type": "number"}
+    assert sql_type_to_jsonschema("LVARCHAR") == {"type": "string"}
+
+
 def test_teradata_is_a_registered_dialect_the_config_accepts():
     from legacy2mcp.config import DbAdapterSettings
 
@@ -1432,6 +1585,7 @@ _SELECT = 'SELECT "id" FROM "orders" WHERE "status" = :status'
         ("firebird", 'SELECT FIRST 5 "id" FROM "orders" WHERE "status" = :status'),
         ("openedge", 'SELECT TOP 5 "id" FROM "orders" WHERE "status" = :status'),
         ("sybase", 'SELECT TOP 5 "id" FROM "orders" WHERE "status" = :status'),
+        ("informix", 'SELECT FIRST 5 "id" FROM "orders" WHERE "status" = :status'),
     ],
 )
 def test_limit_select_writes_the_row_limit_in_each_dialects_syntax(dialect, expected):
@@ -1458,7 +1612,7 @@ def test_limit_select_refuses_a_statement_that_is_not_a_plain_select(dialect, sq
         build_dialect(dialect).limit_select(sql, 5)
 
 
-@pytest.mark.parametrize("dialect", ["mssql", "access", "teradata", "sqlanywhere", "firebird", "openedge", "sybase"])
+@pytest.mark.parametrize("dialect", ["mssql", "access", "teradata", "sqlanywhere", "firebird", "openedge", "sybase", "informix"])
 @pytest.mark.parametrize("sql", ['SELECT DISTINCT "id" FROM "orders"', 'SELECT ALL "id" FROM "orders"'])
 def test_prefix_limits_refuse_distinct_and_all_rather_than_guess_the_order(dialect, sql):
     with pytest.raises(ValueError, match="DISTINCT"):

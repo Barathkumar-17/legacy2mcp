@@ -368,7 +368,7 @@ def build_config_from_contract(contract: LegacyInterfaceContract) -> tuple[dict,
     more than one source_kind needs splitting into separate `discover` runs
     and separate `init --from-contract` calls, consistent with every other
     path through this module (SOAP/DB/REST are always one adapter each)."""
-    todos: list[str] = []
+    todos: list[str] = list(contract.notes)
     invocable = [op for op in contract.operations if op.source_kind in _INVOCABLE_SOURCE_KINDS]
     skipped = [op for op in contract.operations if op.source_kind not in _INVOCABLE_SOURCE_KINDS]
 
@@ -418,10 +418,18 @@ def build_config_from_contract(contract: LegacyInterfaceContract) -> tuple[dict,
             f"unless you set allow_write_operations: true. Review the 'write' flags above."
         )
 
-    resolved_base_url = _base_url_from_source_label(contract.source_label)
+    resolved_base_url = contract.base_url or _base_url_from_source_label(contract.source_label)
     if resolved_base_url is None:
         resolved_base_url = "REPLACE_ME_BASE_URL"
         todos.append("Set adapters[0].config.base_url to where this API is actually deployed/running.")
+
+    rest_config = {
+        "base_url": resolved_base_url,
+        "allow_write_operations": False,
+        "endpoints": endpoints,
+    }
+    if contract.accept:
+        rest_config["accept"] = contract.accept
 
     config = {
         "server": {"name": "legacy-mcp"},
@@ -429,11 +437,7 @@ def build_config_from_contract(contract: LegacyInterfaceContract) -> tuple[dict,
             {
                 "id": "legacy",
                 "type": "rest",
-                "config": {
-                    "base_url": resolved_base_url,
-                    "allow_write_operations": False,
-                    "endpoints": endpoints,
-                },
+                "config": rest_config,
             }
         ],
         "security": {"audit": {"enabled": True, "path": "./legacy2mcp-audit.log"}},

@@ -233,29 +233,62 @@ For a production healthcare system:
 The public HAPI server is for testing only. Its public accessibility is not a
 reason to upload real PHI.
 
-## CapabilityStatement discovery gap
+## Discover from a CapabilityStatement
 
-Some FHIR servers do not publish OpenAPI, and an available OpenAPI document can
-be too broad for the intended workflow. FHIR requires REST servers to provide
-their capabilities at `[base]/metadata`, but that document is not OpenAPI.
-CapabilityStatement based discovery would need to:
+For a server that does not publish OpenAPI, discover its read and search
+surface directly from `[base]/metadata`:
 
-1. Fetch `/metadata` as `application/fhir+json` and validate that it is a
-   `CapabilityStatement` for a REST server.
-2. Read each resource's supported interactions and generate only the matching
-   FHIR paths. Write interactions must remain hidden by default.
-3. Convert declared search parameters into query inputs while preserving FHIR
-   types, modifiers, prefixes, chaining, repeated values, and composite
-   parameters. These do not map exactly to ordinary JSON scalar types.
-4. Follow referenced profiles, `SearchParameter` resources, and
-   `OperationDefinition` resources when more detail is required.
-5. Handle FHIR media types and Bundle pagination, and surface server security
-   declarations without copying credentials into config.
+```bash
+legacy2mcp discover \
+  --fhir-url 'https://fhir.example.com/r4' \
+  --out contract.yaml \
+  --no-chat
 
-Until that discovery path exists, use a reviewed endpoint allowlist like the
-one above. When a server supplies OpenAPI at a known URL, download and review it
-with `discover --openapi-file`; use `init --rest-url` only when the server
-publishes the document at one of the paths legacy2mcp probes.
+legacy2mcp init \
+  --from-contract contract.yaml \
+  --out fhir.yaml \
+  --no-chat
+```
+
+Live discovery sends one bounded request to `/metadata` with
+`Accept: application/fhir+json`. It does not follow redirects, referenced
+profiles, `SearchParameter` or `OperationDefinition` resources, Bundle links,
+or any patient resource. The generated REST config preserves the full base
+path, sets `accept: application/fhir+json`, and keeps
+`allow_write_operations: false`.
+
+For a protected server, download and review the CapabilityStatement using
+your normal authenticated tooling, then use the fully offline path:
+
+```bash
+legacy2mcp discover \
+  --fhir-metadata-file capability-statement.json \
+  --out contract.yaml \
+  --no-chat
+```
+
+The first discovery slice emits only interactions explicitly advertised as:
+
+- `read`: `GET /{resourceType}/{id}`;
+- `search-type`: `GET /{resourceType}`.
+
+Search inputs include `_count` and declared `string`, `token`, `date`, and
+`number` parameters. Date and number fields are marked for review because FHIR
+prefixes are not modeled. Reference, composite, quantity, URI, special,
+malformed, modified, chained, and repeated parameter shapes are not guessed;
+they are omitted and recorded in review notes. Searches return one Bundle page.
+There is no model-controlled next-link argument and no automatic pagination.
+
+Create, update, patch, delete, transaction, batch, history, vread, and custom
+`$operations` are not emitted at all, even if the resulting config is later
+edited to enable writes. CapabilityStatement security service labels appear as
+review notes only. Credentials and credential values are never copied into the
+contract or generated config.
+
+An offline test fixture is hand trimmed from the HAPI R4 CapabilityStatement
+shape and contains metadata only. The existing HAPI OpenAPI route remains
+useful when a broad OpenAPI catalog is specifically wanted; CapabilityStatement
+discovery is the narrower path for servers that publish only FHIR metadata.
 
 ## Gotchas
 

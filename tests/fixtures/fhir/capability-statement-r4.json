@@ -1,0 +1,67 @@
+{
+  "resourceType": "CapabilityStatement",
+  "status": "active",
+  "kind": "instance",
+  "fhirVersion": "4.0.1",
+  "format": ["application/fhir+json", "application/fhir+xml"],
+  "software": {"name": "HAPI FHIR Server", "version": "TEST-FIXTURE"},
+  "rest": [
+    {
+      "mode": "server",
+      "security": {
+        "service": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/restful-security-service",
+                "code": "SMART-on-FHIR",
+                "display": "SMART-on-FHIR"
+              }
+            ]
+          }
+        ]
+      },
+      "interaction": [{"code": "transaction"}],
+      "resource": [
+        {
+          "type": "Patient",
+          "interaction": [
+            {"code": "read"},
+            {"code": "search-type"},
+            {"code": "create"},
+            {"code": "update"},
+            {"code": "vread"},
+            {"code": "history-instance"}
+          ],
+          "searchParam": [
+            {"name": "family", "type": "string", "documentation": "Patient family name."},
+            {"name": "identifier", "type": "token", "documentation": "Business identifier."},
+            {"name": "birthdate", "type": "date", "documentation": "Patient birth date."},
+            {"name": "score", "type": "number", "documentation": "Synthetic numeric example."},
+            {"name": "organization", "type": "reference"},
+            {"name": "name-value", "type": "composite"},
+            {"name": "subject.name", "type": "string"}
+          ],
+          "operation": [{"name": "everything", "definition": "OperationDefinition/Patient-everything"}]
+        },
+        {
+          "type": "Observation",
+          "interaction": [{"code": "read"}, {"code": "delete"}]
+        },
+        {
+          "type": "AuditEvent",
+          "interaction": [{"code": "create"}]
+        }
+      ]
+    },
+    {
+      "mode": "client",
+      "resource": [
+        {
+          "type": "Practitioner",
+          "interaction": [{"code": "read"}]
+        }
+      ]
+    }
+  ]
+}

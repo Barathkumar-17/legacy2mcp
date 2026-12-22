@@ -15,9 +15,9 @@ The authoritative, up-to-date list is always the open
 [`help wanted`](https://github.com/OWASP/legacy2mcp/labels/help%20wanted)
 issues, not this file -- but in short, the biggest gaps today are:
 
-- **More queue brokers** (`type: queue`) -- the adapter publishes to and
-  peeks at RabbitMQ queues, and browses and puts to IBM MQ queues; Kafka,
-  SQS and consuming for real are still future work.
+- **Queue brokers** (`type: queue`) -- the adapter speaks RabbitMQ, IBM MQ,
+  Kafka and Amazon SQS; consuming for real (ack/commit/delete) is still
+  future work.
 - **Stored-procedure calling** -- `discover --stored-procs` already reads
   a live procedure/function catalog, and the `db` adapter can call a
   Postgres one listed under `procedures:`; SQL Server and Oracle calling,
@@ -70,7 +70,7 @@ one package per stage, each producing a section of one typed `Analysis`
 | You want to... | Edit | Test with |
 |---|---|---|
 | Detect a new framework's routes / jobs / handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`) or `analyzers/javascript.py` (`_call_entry_points`) | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` |
-| Recognise a new side effect (an SDK call) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) | same files, `test_side_effects` |
+| Recognise a new side effect (an SDK call) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) / `classify_perl_call` (Perl) | same files, `test_side_effects` |
 | Change a risk rule | `risk/rules.py` | `tests/test_analysis_flows.py` |
 | Add a language | a new `analyzers/<lang>.py` implementing the `Analyzer` protocol in `analyzers/base.py`, registered in `analyzers/__init__.py` | a fixture app under `tests/fixtures/analyze/` + golden file |
 | Change the report | `report/assets/report.js` / `report.css` (plain JS, no build step) | `tests/test_analysis_report.py`, and `pytest tests/smoke` with Playwright installed |

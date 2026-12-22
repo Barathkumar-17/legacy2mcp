@@ -52,6 +52,11 @@ _MONGO_WRITE = {
     "insert_one", "insert_many", "update_one", "update_many", "delete_one", "delete_many",
     "replace_one", "find_one_and_update", "find_one_and_delete",
 }
+# redis-py writes. `set`/`publish` alone say nothing about the receiver, so a
+# call is only tagged when the client type is visible locally: a `redis.` chain,
+# or a variable assigned from a redis client constructor in the same file.
+_REDIS_WRITE = {"set", "setnx", "hset", "hmset", "lpush", "rpush", "publish"}
+_REDIS_CLIENTS = {"redis.Redis", "redis.StrictRedis", "redis.asyncio.Redis"}
 _FILE_WRITE_QUALIFIED = {"os.remove", "os.unlink", "os.rename", "os.makedirs", "shutil.rmtree", "shutil.move", "shutil.copy"}
 _FILE_WRITE_METHODS = {"write_text", "write_bytes", "unlink", "rmdir"}
 _REQUEST_CONTAINERS = {
@@ -181,7 +186,9 @@ class _Imports:
         return f"{target}{suffix}.{rest}" if rest else f"{target}{suffix}"
 
 
-def classify_call(call: ast.Call, name: str, imports: _Imports) -> SideEffect | None:
+def classify_call(
+    call: ast.Call, name: str, imports: _Imports, redis_vars: frozenset[str] = frozenset()
+) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
     segs = _segments(qualified)
@@ -234,6 +241,11 @@ def classify_call(call: ast.Call, name: str, imports: _Imports) -> SideEffect | 
         return effect("db", "read", "" if model == "session" else model)
     if last in _MONGO_WRITE:
         return effect("db", "write", segs[-2] if len(segs) > 1 else "")
+    if last in _REDIS_WRITE and ("redis" in segs[:-1] or segs[0] in redis_vars):
+        detail = _str_const(call.args[0]) if call.args else None
+        if last == "publish":
+            return effect("queue", "write", detail or "")
+        return effect("db", "write", detail or "")
     if last in {"execute", "executemany"} and _DB_RECEIVER_HINT.search(receiver):
         sql = _str_template(call.args[0]) if call.args else None
         parsed = sql_effect(sql) if sql else None
@@ -262,8 +274,9 @@ def classify_call(call: ast.Call, name: str, imports: _Imports) -> SideEffect | 
 class _FunctionVisitor(ast.NodeVisitor):
     """Collect calls inside one function body, including nested defs/lambdas."""
 
-    def __init__(self, imports: _Imports):
+    def __init__(self, imports: _Imports, redis_vars: frozenset[str] = frozenset()):
         self.imports = imports
+        self.redis_vars = redis_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -284,7 +297,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             # (`.first()` on `session.execute(...)`) matches nothing.
             effect = None
             if id(node) not in self._chained:
-                effect = classify_call(node, name, self.imports)
+                effect = classify_call(node, name, self.imports, self.redis_vars)
                 if effect:
                     self.effects.append(effect)
             suppress_inner = effect is not None or id(node) in self._chained
@@ -465,9 +478,10 @@ class PythonAnalyzer:
 
         prefixes = self._router_prefixes(tree, imports)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
+        redis_vars = self._redis_client_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports)
+            visitor = _FunctionVisitor(imports, redis_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -557,6 +571,19 @@ class PythonAnalyzer:
                 if kw.arg in {"url_prefix", "prefix"} and _str_const(kw.value):
                     prefixes[target.id] = _str_const(kw.value) or ""
         return prefixes
+
+    @staticmethod
+    def _redis_client_vars(tree: ast.Module, imports: _Imports) -> frozenset[str]:
+        """Names assigned from a redis client constructor anywhere in the file:
+        `cache = redis.Redis()` at module level, or inside a function."""
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and len(node.targets) == 1:
+                target = node.targets[0]
+                ctor = imports.qualify(dotted(node.value.func) or "")
+                if isinstance(target, ast.Name) and ctor in _REDIS_CLIENTS:
+                    found.add(target.id)
+        return frozenset(found)
 
     @staticmethod
     def _include_router_mounts(tree: ast.Module, rel: str, imports: _Imports, own: dict[str, str]) -> list[Mount]:

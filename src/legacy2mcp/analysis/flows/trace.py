@@ -139,6 +139,10 @@ class _Tracer:
                         if (step_level, why) not in seen_reasons:
                             seen_reasons.add((step_level, why))
                             reasons.append(RiskReason(step_level, why, f"{file}:{eff.line}"))
+                    for note_level, note in rules.effect_notes(eff, self.labels.get(res.id, "")):
+                        if (note_level, note) not in seen_reasons:
+                            seen_reasons.add((note_level, note))
+                            reasons.append(RiskReason(note_level, note, f"{file}:{eff.line}"))
                     verb = _EFFECT_VERB.get((eff.kind, eff.op), f"{eff.kind} {eff.op}")
                     label = f"{verb} {self.labels.get(res.id, res.label)}" + (" (background)" if background else "")
                     if not add(FlowStep(0, depth, "effect", key, eff.line, label, eff.kind, eff.op, res.id, step_level)):

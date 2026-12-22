@@ -150,12 +150,13 @@ returned as-is), no pagination state between calls, and no write support at all.
    messages name that variable, never the URL (which carries the
    password).
 
-What it does *not* do yet: SQS, named exchanges, message
+What it does *not* do yet: named exchanges, message
 properties beyond `content_type`, `message_id` and persistence, and TLS
-options beyond what an `amqps://` URL gives pika by default. IBM MQ and Kafka
-are the other brokers the adapter speaks: see
-[Queue adapter (IBM MQ)](#queue-adapter-ibm-mq) and
-[Queue adapter (Kafka)](#queue-adapter-kafka).
+options beyond what an `amqps://` URL gives pika by default. IBM MQ, Kafka and
+Amazon SQS are the other brokers the adapter speaks: see
+[Queue adapter (IBM MQ)](#queue-adapter-ibm-mq),
+[Queue adapter (Kafka)](#queue-adapter-kafka) and
+[Queue adapter (Amazon SQS)](#queue-adapter-amazon-sqs).
 
 ## Queue adapter (IBM MQ)
 
@@ -246,6 +247,48 @@ OAUTHBEARER or GSSAPI (Kerberos) login, custom CA or client certificate paths
 for `SSL` (librdkafka's defaults apply), and consuming for real (a committing
 consumer group).
 
+## Queue adapter (Amazon SQS)
+
+The same `queue` adapter reads and writes Amazon SQS through `boto3`
+(`broker: sqs`, `pip install "legacy2mcp[queue-sqs]"`). Each queue `name` is an
+allowlisted SQS queue with its own `url`. The rules have the same shape as the
+RabbitMQ ones:
+
+1. **Queue URLs are allowlisted in config.** Each queue entry carries its
+   `url` (`https://`; `http://` only for localhost), required and without
+   embedded credentials, query or fragment. `ListQueues` is never called, and
+   no tool takes a queue name or URL, so no call can reach a queue that isn't
+   listed. Tool inputs use `additionalProperties: false`.
+2. **`depth_<queue>` only reads counts.** It calls `GetQueueAttributes` for
+   the approximate visible, in-flight and delayed counts; no message is read
+   or removed, and the result is marked `"approximate": true`.
+3. **Peek doesn't delete, but SQS still counts the receive.** A peek calls
+   `ReceiveMessage` with `VisibilityTimeout=0` and never calls
+   `DeleteMessage`, so messages return to the queue immediately. However, SQS
+   counts every receive toward a redrive policy's `maxReceiveCount`, so
+   peeking a queue with a redrive policy can eventually move messages to its
+   dead-letter queue. Such a queue refuses peeks unless its config sets
+   `allow_redrive_peek: true`; the tool's description says so too, and
+   `peek: false` drops the tool entirely. `ReceiveMessage` returns at most 10
+   messages, so `max_messages` is capped at 10. Message bodies are decoded as
+   UTF-8, cut at `max_body_bytes` and flagged `body_truncated`; message
+   attributes come back in `headers`, and a message already received before
+   comes back marked `redelivered`.
+4. **Publishing is the same write opt-in.** `publish_<queue>` exists only when
+   `allow_write_operations: true` and the queue's direction is `write` or
+   `both`. The body is the tool's arguments as one UTF-8 JSON object, checked
+   against the queue's `fields` and capped at `max_body_bytes`, sent with
+   `SendMessage`.
+5. **Credentials never live in the config file.** `region` and optional
+   credential env var names (`access_key_id_env`, `secret_access_key_env`,
+   `session_token_env`) are config; the values come from the standard AWS
+   chain or those env vars at call time, and error messages name the variable
+   or AWS error code, never a credential value. `boto3` is imported lazily from
+   the optional `queue-sqs` extra.
+6. **Every call is bounded.** One client per call, with connect/read timeouts
+   from `timeout_seconds` and no retries beyond one attempt. Consuming for
+   real (deleting a message off the queue) is not offered.
+
 ## JMS adapter
 
 The `jms` adapter reaches ActiveMQ and Artemis over STOMP. The model never
@@ -275,6 +318,40 @@ supplies a queue or topic name: each destination in config gets fixed
    call time. Error messages name the variable and host, never the URL or
    password. `stomp.py` is imported lazily and only installed with the `jms`
    extra.
+
+## MQTT adapter
+
+The `mqtt` adapter reads telemetry from an MQTT 3.1.1 broker through
+paho-mqtt. The model never supplies a topic: each topic in config gets fixed
+`latest_<name>` / `publish_<name>` tools.
+
+1. **Allowlisted topics only.** A topic cannot come from a tool argument, and
+   tool inputs use `additionalProperties: false`. Unknown config keys are an
+   error, so a typo can't silently change what is exposed.
+2. **No wildcard subscription by accident.** A topic containing `+` or `#` is
+   rejected unless its entry sets `wildcard: true`, and the filter must be
+   well formed. A wildcard topic can only be read, never published to.
+3. **Publishing is a write, twice opted in.** Topics are `direction: read`
+   unless they say otherwise, and a publish tool exists only for a `write` or
+   `both` topic when the adapter also sets `allow_write_operations: true`. A
+   control topic is therefore read-only by default. The payload is one JSON
+   object checked against the topic's `fields` and capped at
+   `max_payload_bytes`; with QoS 1 a publish succeeds only after `PUBACK`.
+   `retain` is off unless the topic sets it.
+4. **Reads hold nothing open.** Each call connects with a random client id
+   and a clean session, subscribes to the one topic, collects up to
+   `max_messages` messages or waits `wait_seconds` (at most 60), then
+   disconnects. The broker keeps no session for the adapter and there are no
+   background subscriptions. Reading does not change a retained value.
+   Received payloads over `max_payload_bytes` are cut short and flagged.
+5. **Credentials stay in the environment.** The broker URL, including any
+   username and password, is read from the variable named by `url_env` at
+   call time, and TLS CA, certificate and key paths from their own variables.
+   Error messages name the variable and host, never the URL or password.
+   paho-mqtt is imported lazily and only installed with the `mqtt` extra.
+
+What it does *not* do yet: MQTT 5 properties, QoS 2, persistent sessions,
+and WebSocket transport.
 
 ## Redis adapter
 
@@ -383,6 +460,41 @@ what comes back. Everything it handles is protected health information (PHI).
 What it does *not* do yet: input-object and enum variables, OAuth2,
 `init --graphql-url` (drafting operations from introspection), and
 subscriptions.
+
+## MongoDB adapter
+
+1. **The LLM never sends a query document.** Each collection under
+   `collections:` becomes one fixed `find_<collection>` tool. Its arguments
+   are the fields marked `filter: equality` (one scalar each) and
+   `filter: range` (`<name>_gte` / `<name>_lte`), plus `limit`, with
+   `additionalProperties: false`. The adapter builds the filter itself and
+   picks the operator (`$eq` by value, `$gte`, `$lte`); there is no way to
+   pass `$where`, `$expr`, `$function`, an aggregation pipeline or any
+   other operator.
+2. **Operator injection is refused twice.** The schema only admits scalar
+   types, and the adapter checks again before querying: a dict or list
+   value (such as `{"$ne": null}`) or a `$`-prefixed key is an error, never
+   part of a query. Field names in config are plain top-level identifiers
+   (no `$`, no dotted paths), and unknown config keys are an error.
+3. **Only allowlisted fields come back.** The projection is always the
+   field allowlist (`_id` is excluded unless listed), and each returned
+   document is filtered against it again, so a field missing from config
+   is never returned, even if the server ignored the projection.
+4. **Every query is bounded.** `limit` is capped at the collection's
+   `max_rows` in the adapter as well as in the schema, and each query
+   carries `max_time_ms` from `timeout_seconds`, which also bounds
+   connect and server selection.
+5. **Read-only.** There are no insert, update or delete tools in this
+   release; `allow_write_operations` is reserved for a later,
+   allowlisted write path. `system.*` collections can't be listed.
+6. **The connection string never lives in the config file.** It's read
+   from the environment variable named in `dsn_env` on the first call.
+   Error messages name that variable and the driver's error type, never
+   the URI or the driver's message, which can carry credentials.
+
+What it does *not* do yet: writes, nested (dotted) fields, `$in` / list
+filters, sorting, and drafting the field list from sampled documents at
+`init`.
 ## SAP RFC / BAPI adapter
 
 1. **Only explicitly named function modules are reachable.** Every tool is

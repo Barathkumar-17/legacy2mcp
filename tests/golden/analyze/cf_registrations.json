@@ -1,0 +1,3616 @@
+{
+  "schema_version": "1",
+  "project": "cf_registrations",
+  "summary": {
+    "files": 19,
+    "lines": 204,
+    "languages": {
+      "cfml": {
+        "files": 19,
+        "lines": 204
+      }
+    },
+    "frameworks": [
+      "cfml",
+      "coldbox",
+      "fw1"
+    ],
+    "entry_points": 16,
+    "functions": 27,
+    "side_effects": {
+      "auth": 5,
+      "db": 15,
+      "email": 2,
+      "file": 2,
+      "http_out": 2
+    },
+    "flows": 16,
+    "risk": {
+      "read_only": 11,
+      "low_risk_write": 3,
+      "high_risk": 2
+    }
+  },
+  "scan": {
+    "included_files": 19,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "Application.cfc",
+      "language": "cfml",
+      "name": "Application",
+      "lines": 12,
+      "imports": {},
+      "exports": {
+        "onRequestStart": "Application.onRequestStart"
+      },
+      "functions": [
+        {
+          "qualname": "Application.onRequestStart",
+          "line": 6,
+          "end_line": 11,
+          "params": [
+            {
+              "name": "targetPage",
+              "type": "string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Application",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "onRequestStart"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "admin/refund.cfm",
+      "language": "cfml",
+      "name": "admin/refund",
+      "lines": 13,
+      "imports": {},
+      "exports": {
+        "admin/refund": "admin/refund",
+        "default": "admin/refund"
+      },
+      "functions": [
+        {
+          "qualname": "admin/refund",
+          "line": 1,
+          "end_line": 13,
+          "params": [
+            {
+              "name": "registrationId",
+              "type": null,
+              "required": false,
+              "location": "query"
+            },
+            {
+              "name": "email",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "admin/refund.isUserLoggedIn",
+            "includes/_audit",
+            "model.RegistrationService.refund"
+          ],
+          "side_effects": [
+            {
+              "kind": "auth",
+              "op": "read",
+              "call": "cflogin",
+              "line": 1,
+              "detail": "",
+              "verb": "cflogin"
+            },
+            {
+              "kind": "auth",
+              "op": "read",
+              "call": "isUserLoggedIn",
+              "line": 2,
+              "detail": "",
+              "verb": "isUserLoggedIn"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "cfmail",
+              "line": 11,
+              "detail": "",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "admin/refund.isUserLoggedIn": 2,
+            "includes/_audit": 8,
+            "model.RegistrationService.refund": 10
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "admin/reports.cfm",
+      "language": "cfml",
+      "name": "admin/reports",
+      "lines": 7,
+      "imports": {},
+      "exports": {
+        "admin/reports": "admin/reports",
+        "default": "admin/reports"
+      },
+      "functions": [
+        {
+          "qualname": "admin/reports",
+          "line": 1,
+          "end_line": 7,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "includes/_auth"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 2,
+              "detail": "events",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "includes/_auth": 1
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "bulletin.cfm",
+      "language": "cfml",
+      "name": "bulletin",
+      "lines": 3,
+      "imports": {},
+      "exports": {
+        "bulletin": "bulletin",
+        "default": "bulletin"
+      },
+      "functions": [
+        {
+          "qualname": "bulletin",
+          "line": 1,
+          "end_line": 3,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "read",
+              "call": "cffile",
+              "line": 2,
+              "detail": "/var/reports/inscrits-r\u00e9sum\u00e9.csv",
+              "verb": "read"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "controllers/registrations.cfc",
+      "language": "cfml",
+      "name": "controllers.registrations",
+      "lines": 11,
+      "imports": {},
+      "exports": {
+        "before": "registrations.before",
+        "create": "registrations.create"
+      },
+      "functions": [
+        {
+          "qualname": "registrations.before",
+          "line": 2,
+          "end_line": 5,
+          "params": [
+            {
+              "name": "rc",
+              "type": "struct",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "registrations.create",
+          "line": 7,
+          "end_line": 10,
+          "params": [
+            {
+              "name": "rc",
+              "type": "struct",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "eventId",
+              "type": null,
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "email",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "model.RegistrationService.register"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "model.RegistrationService.register": 9
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "registrations",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "before",
+            "create"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "customtags/status_badge.cfm",
+      "language": "cfml",
+      "name": "customtags/status_badge",
+      "lines": 2,
+      "imports": {},
+      "exports": {
+        "customtags/status_badge": "customtags/status_badge",
+        "default": "customtags/status_badge"
+      },
+      "functions": [
+        {
+          "qualname": "customtags/status_badge",
+          "line": 1,
+          "end_line": 2,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "event.cfm",
+      "language": "cfml",
+      "name": "event",
+      "lines": 5,
+      "imports": {},
+      "exports": {
+        "default": "event",
+        "event": "event"
+      },
+      "functions": [
+        {
+          "qualname": "event",
+          "line": 1,
+          "end_line": 5,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 2,
+              "detail": "events",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "handlers/Registrations.cfc",
+      "language": "cfml",
+      "name": "handlers.Registrations",
+      "lines": 19,
+      "imports": {},
+      "exports": {
+        "cancel": "Registrations.cancel",
+        "index": "Registrations.index",
+        "onMissingAction": "Registrations.onMissingAction"
+      },
+      "functions": [
+        {
+          "qualname": "Registrations.index",
+          "line": 2,
+          "end_line": 7,
+          "params": [
+            {
+              "name": "event",
+              "type": "any",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "rc",
+              "type": "struct",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "eventId",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "event.setView",
+            "model.RegistrationService.listForEvent"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "event.setView": 6,
+            "model.RegistrationService.listForEvent": 5
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Registrations.cancel",
+          "line": 9,
+          "end_line": 14,
+          "params": [
+            {
+              "name": "event",
+              "type": "any",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "event.getValue",
+            "event.setView",
+            "model.RegistrationService.cancel"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "event.getValue": 11,
+            "event.setView": 13,
+            "model.RegistrationService.cancel": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Registrations.onMissingAction",
+          "line": 16,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "event",
+              "type": "any",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Registrations",
+          "line": 1,
+          "bases": [
+            "coldbox.system.EventHandler"
+          ],
+          "methods": [
+            "cancel",
+            "index",
+            "onMissingAction"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "includes/_audit.cfm",
+      "language": "cfml",
+      "name": "includes/_audit",
+      "lines": 4,
+      "imports": {},
+      "exports": {
+        "default": "includes/_audit",
+        "includes/_audit": "includes/_audit"
+      },
+      "functions": [
+        {
+          "qualname": "includes/_audit",
+          "line": 1,
+          "end_line": 4,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "includes/_audit.now"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cfquery",
+              "line": 1,
+              "detail": "audit_log",
+              "verb": "INSERT (interpolated)"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "includes/_audit.now": 3
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "includes/_auth.cfm",
+      "language": "cfml",
+      "name": "includes/_auth",
+      "lines": 5,
+      "imports": {},
+      "exports": {
+        "default": "includes/_auth",
+        "includes/_auth": "includes/_auth"
+      },
+      "functions": [
+        {
+          "qualname": "includes/_auth",
+          "line": 1,
+          "end_line": 5,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "includes/_auth.isUserLoggedIn"
+          ],
+          "side_effects": [
+            {
+              "kind": "auth",
+              "op": "read",
+              "call": "cflogin",
+              "line": 1,
+              "detail": "",
+              "verb": "cflogin"
+            },
+            {
+              "kind": "auth",
+              "op": "read",
+              "call": "isUserLoggedIn",
+              "line": 2,
+              "detail": "",
+              "verb": "isUserLoggedIn"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "includes/_auth.isUserLoggedIn": 2
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "index.cfm",
+      "language": "cfml",
+      "name": "index",
+      "lines": 14,
+      "imports": {},
+      "exports": {
+        "default": "index",
+        "index": "index"
+      },
+      "functions": [
+        {
+          "qualname": "index",
+          "line": 1,
+          "end_line": 14,
+          "params": [
+            {
+              "name": "track",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 2,
+              "detail": "events",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/ReportMailer.cfc",
+      "language": "cfml",
+      "name": "lib.ReportMailer",
+      "lines": 20,
+      "imports": {},
+      "exports": {
+        "health": "ReportMailer.health",
+        "postSummary": "ReportMailer.postSummary",
+        "sendSummary": "ReportMailer.sendSummary"
+      },
+      "functions": [
+        {
+          "qualname": "ReportMailer.sendSummary",
+          "line": 4,
+          "end_line": 9,
+          "params": [
+            {
+              "name": "to",
+              "type": "string",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "lib.ReportMailer.cfmail",
+            "lib.ReportMailer.fileWrite",
+            "lib.ReportMailer.writeOutput"
+          ],
+          "side_effects": [
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "cfmail",
+              "line": 5,
+              "detail": "",
+              "verb": "send"
+            },
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "fileWrite",
+              "line": 8,
+              "detail": "/var/log/reports.log",
+              "verb": "filewrite"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "lib.ReportMailer.cfmail": 5,
+            "lib.ReportMailer.fileWrite": 8,
+            "lib.ReportMailer.writeOutput": 6
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ReportMailer.postSummary",
+          "line": 11,
+          "end_line": 15,
+          "params": [
+            {
+              "name": "endpoint",
+              "type": "string",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "http.send",
+            "lib.ReportMailer.queryExecute"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "req.send",
+              "line": 13,
+              "detail": "",
+              "verb": "post"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "queryExecute",
+              "line": 14,
+              "detail": "mail_log",
+              "verb": "INSERT (interpolated)"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "http.send": 13,
+            "lib.ReportMailer.queryExecute": 14
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "ReportMailer.health",
+          "line": 17,
+          "end_line": 19,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "ReportMailer",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "health",
+            "postSummary",
+            "sendSummary"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "model/RegistrationService.cfc",
+      "language": "cfml",
+      "name": "model.RegistrationService",
+      "lines": 41,
+      "imports": {},
+      "exports": {
+        "cancel": "RegistrationService.cancel",
+        "listForEvent": "RegistrationService.listForEvent",
+        "refund": "RegistrationService.refund",
+        "register": "RegistrationService.register"
+      },
+      "functions": [
+        {
+          "qualname": "RegistrationService.register",
+          "line": 4,
+          "end_line": 15,
+          "params": [
+            {
+              "name": "eventId",
+              "type": "numeric",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "email",
+              "type": "string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "model.RegistrationService.now"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cfquery",
+              "line": 7,
+              "detail": "registrations",
+              "verb": "INSERT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 13,
+              "detail": "registrations",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "Registers an attendee and returns the new id.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "model.RegistrationService.now": 11
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "RegistrationService.refund",
+          "line": 17,
+          "end_line": 25,
+          "params": [
+            {
+              "name": "registrationId",
+              "type": "numeric",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "model.RegistrationService.now",
+            "services.PaymentGateway.refund"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cfquery",
+              "line": 21,
+              "detail": "registrations",
+              "verb": "UPDATE (interpolated)"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "model.RegistrationService.now": 22,
+            "services.PaymentGateway.refund": 20
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "RegistrationService.listForEvent",
+          "line": 27,
+          "end_line": 33,
+          "params": [
+            {
+              "name": "eventId",
+              "type": "numeric",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 29,
+              "detail": "registrations",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "Every registration for one event.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "RegistrationService.cancel",
+          "line": 35,
+          "end_line": 40,
+          "params": [
+            {
+              "name": "registrationId",
+              "type": "numeric",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cfquery",
+              "line": 37,
+              "detail": "registrations",
+              "verb": "DELETE (interpolated)"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "RegistrationService",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "cancel",
+            "listForEvent",
+            "refund",
+            "register"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "register.cfm",
+      "language": "cfml",
+      "name": "register",
+      "lines": 7,
+      "imports": {},
+      "exports": {
+        "default": "register",
+        "register": "register"
+      },
+      "functions": [
+        {
+          "qualname": "register",
+          "line": 1,
+          "end_line": 7,
+          "params": [
+            {
+              "name": "eventId",
+              "type": null,
+              "required": false,
+              "location": "form"
+            },
+            {
+              "name": "email",
+              "type": null,
+              "required": false,
+              "location": "form"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "model.RegistrationService.register",
+            "register.len"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "model.RegistrationService.register": 5,
+            "register.len": 4
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "reports/Application.cfc",
+      "language": "cfml",
+      "name": "reports.Application",
+      "lines": 7,
+      "imports": {},
+      "exports": {
+        "onRequestStart": "Application.onRequestStart"
+      },
+      "functions": [
+        {
+          "qualname": "Application.onRequestStart",
+          "line": 2,
+          "end_line": 6,
+          "params": [
+            {
+              "name": "targetPage",
+              "type": "string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "reports.Application.getAuthUser"
+          ],
+          "side_effects": [
+            {
+              "kind": "auth",
+              "op": "read",
+              "call": "getAuthUser",
+              "line": 4,
+              "detail": "",
+              "verb": "getAuthUser"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "reports.Application.getAuthUser": 4
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Application",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "onRequestStart"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "reports/monthly.cfm",
+      "language": "cfml",
+      "name": "reports/monthly",
+      "lines": 4,
+      "imports": {},
+      "exports": {
+        "default": "reports/monthly",
+        "reports/monthly": "reports/monthly"
+      },
+      "functions": [
+        {
+          "qualname": "reports/monthly",
+          "line": 1,
+          "end_line": 4,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 1,
+              "detail": "registrations",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "search.cfm",
+      "language": "cfml",
+      "name": "search",
+      "lines": 9,
+      "imports": {},
+      "exports": {
+        "default": "search",
+        "search": "search"
+      },
+      "functions": [
+        {
+          "qualname": "search",
+          "line": 1,
+          "end_line": 9,
+          "params": [
+            {
+              "name": "q",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 3,
+              "detail": "events",
+              "verb": "SELECT (interpolated)"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 6,
+              "detail": "events",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "services/PaymentGateway.cfc",
+      "language": "cfml",
+      "name": "services.PaymentGateway",
+      "lines": 14,
+      "imports": {},
+      "exports": {
+        "refund": "PaymentGateway.refund"
+      },
+      "functions": [
+        {
+          "qualname": "PaymentGateway.refund",
+          "line": 2,
+          "end_line": 13,
+          "params": [
+            {
+              "name": "registrationId",
+              "type": "numeric",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "unknown",
+              "call": "cfstoredproc",
+              "line": 4,
+              "detail": "dbo.RegistrationChargeId",
+              "verb": "stored procedure"
+            },
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "cfhttp",
+              "line": 8,
+              "detail": "https://api.stripe.com/v1/refunds",
+              "verb": "post"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PaymentGateway",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "refund"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "thanks.cfm",
+      "language": "cfml",
+      "name": "thanks",
+      "lines": 7,
+      "imports": {},
+      "exports": {
+        "default": "thanks",
+        "thanks": "thanks"
+      },
+      "functions": [
+        {
+          "qualname": "thanks",
+          "line": 1,
+          "end_line": 7,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "customtags/status_badge"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cfquery",
+              "line": 2,
+              "detail": "registrations",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "customtags/status_badge": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "index.cfm::index",
+      "file": "index.cfm",
+      "line": 1,
+      "name": "ANY /",
+      "method": "ANY",
+      "path": "/",
+      "params": [
+        {
+          "name": "track",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "coldbox",
+      "handler": "handlers/Registrations.cfc::Registrations.index",
+      "file": "handlers/Registrations.cfc",
+      "line": 2,
+      "name": "ANY /Registrations",
+      "method": "ANY",
+      "path": "/Registrations",
+      "params": [
+        {
+          "name": "event",
+          "type": "any",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "rc",
+          "type": "struct",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "eventId",
+          "type": null,
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "coldbox",
+      "handler": "handlers/Registrations.cfc::Registrations.cancel",
+      "file": "handlers/Registrations.cfc",
+      "line": 9,
+      "name": "ANY /Registrations/cancel",
+      "method": "ANY",
+      "path": "/Registrations/cancel",
+      "params": [
+        {
+          "name": "event",
+          "type": "any",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "id",
+          "type": null,
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "admin/refund.cfm::admin/refund",
+      "file": "admin/refund.cfm",
+      "line": 1,
+      "name": "ANY /admin/refund.cfm",
+      "method": "ANY",
+      "path": "/admin/refund.cfm",
+      "params": [
+        {
+          "name": "registrationId",
+          "type": null,
+          "required": false,
+          "location": "query"
+        },
+        {
+          "name": "email",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": [
+        "cflogin"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "admin/reports.cfm::admin/reports",
+      "file": "admin/reports.cfm",
+      "line": 1,
+      "name": "ANY /admin/reports.cfm",
+      "method": "ANY",
+      "path": "/admin/reports.cfm",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "bulletin.cfm::bulletin",
+      "file": "bulletin.cfm",
+      "line": 1,
+      "name": "ANY /bulletin.cfm",
+      "method": "ANY",
+      "path": "/bulletin.cfm",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "customtags/status_badge.cfm::customtags/status_badge",
+      "file": "customtags/status_badge.cfm",
+      "line": 1,
+      "name": "ANY /customtags/status_badge.cfm",
+      "method": "ANY",
+      "path": "/customtags/status_badge.cfm",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "event.cfm::event",
+      "file": "event.cfm",
+      "line": 1,
+      "name": "ANY /event.cfm",
+      "method": "ANY",
+      "path": "/event.cfm",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "includes/_audit.cfm::includes/_audit",
+      "file": "includes/_audit.cfm",
+      "line": 1,
+      "name": "ANY /includes/_audit.cfm",
+      "method": "ANY",
+      "path": "/includes/_audit.cfm",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "includes/_auth.cfm::includes/_auth",
+      "file": "includes/_auth.cfm",
+      "line": 1,
+      "name": "ANY /includes/_auth.cfm",
+      "method": "ANY",
+      "path": "/includes/_auth.cfm",
+      "params": [],
+      "middleware": [
+        "cflogin"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "fw1",
+      "handler": "controllers/registrations.cfc::registrations.create",
+      "file": "controllers/registrations.cfc",
+      "line": 7,
+      "name": "ANY /index.cfm?action=registrations.create",
+      "method": "ANY",
+      "path": "/index.cfm?action=registrations.create",
+      "params": [
+        {
+          "name": "rc",
+          "type": "struct",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "eventId",
+          "type": null,
+          "required": false,
+          "location": null
+        },
+        {
+          "name": "email",
+          "type": null,
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "lib/ReportMailer.cfc::ReportMailer.health",
+      "file": "lib/ReportMailer.cfc",
+      "line": 17,
+      "name": "ANY /lib/ReportMailer.cfc?method=health",
+      "method": "ANY",
+      "path": "/lib/ReportMailer.cfc?method=health",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "register.cfm::register",
+      "file": "register.cfm",
+      "line": 1,
+      "name": "ANY /register.cfm",
+      "method": "ANY",
+      "path": "/register.cfm",
+      "params": [
+        {
+          "name": "eventId",
+          "type": null,
+          "required": false,
+          "location": "form"
+        },
+        {
+          "name": "email",
+          "type": null,
+          "required": false,
+          "location": "form"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "reports/monthly.cfm::reports/monthly",
+      "file": "reports/monthly.cfm",
+      "line": 1,
+      "name": "ANY /reports/monthly.cfm",
+      "method": "ANY",
+      "path": "/reports/monthly.cfm",
+      "params": [],
+      "middleware": [
+        "reports/Application.cfc::onRequestStart"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "search.cfm::search",
+      "file": "search.cfm",
+      "line": 1,
+      "name": "ANY /search.cfm",
+      "method": "ANY",
+      "path": "/search.cfm",
+      "params": [
+        {
+          "name": "q",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "cfml",
+      "handler": "thanks.cfm::thanks",
+      "file": "thanks.cfm",
+      "line": 1,
+      "name": "ANY /thanks.cfm",
+      "method": "ANY",
+      "path": "/thanks.cfm",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "admin/refund.cfm::admin/refund",
+        "target": "includes/_audit.cfm::includes/_audit",
+        "kind": "call",
+        "line": 8
+      },
+      {
+        "source": "admin/refund.cfm::admin/refund",
+        "target": "model/RegistrationService.cfc::RegistrationService.refund",
+        "kind": "call",
+        "line": 10
+      },
+      {
+        "source": "admin/reports.cfm::admin/reports",
+        "target": "includes/_auth.cfm::includes/_auth",
+        "kind": "call",
+        "line": 1
+      },
+      {
+        "source": "controllers/registrations.cfc::registrations.create",
+        "target": "model/RegistrationService.cfc::RegistrationService.register",
+        "kind": "call",
+        "line": 9
+      },
+      {
+        "source": "handlers/Registrations.cfc::Registrations.cancel",
+        "target": "model/RegistrationService.cfc::RegistrationService.cancel",
+        "kind": "call",
+        "line": 12
+      },
+      {
+        "source": "handlers/Registrations.cfc::Registrations.index",
+        "target": "model/RegistrationService.cfc::RegistrationService.listForEvent",
+        "kind": "call",
+        "line": 5
+      },
+      {
+        "source": "model/RegistrationService.cfc::RegistrationService.refund",
+        "target": "services/PaymentGateway.cfc::PaymentGateway.refund",
+        "kind": "call",
+        "line": 20
+      },
+      {
+        "source": "register.cfm::register",
+        "target": "model/RegistrationService.cfc::RegistrationService.register",
+        "kind": "call",
+        "line": 5
+      },
+      {
+        "source": "thanks.cfm::thanks",
+        "target": "customtags/status_badge.cfm::customtags/status_badge",
+        "kind": "call",
+        "line": 6
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "auth",
+        "kind": "auth",
+        "label": "auth / credentials"
+      },
+      {
+        "id": "db:audit_log",
+        "kind": "db",
+        "label": "audit_log"
+      },
+      {
+        "id": "db:dbo.RegistrationChargeId",
+        "kind": "db",
+        "label": "dbo.RegistrationChargeId"
+      },
+      {
+        "id": "db:events",
+        "kind": "db",
+        "label": "events"
+      },
+      {
+        "id": "db:mail_log",
+        "kind": "db",
+        "label": "mail_log"
+      },
+      {
+        "id": "db:registrations",
+        "kind": "db",
+        "label": "registrations"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "file:/var/log/reports.log",
+        "kind": "file",
+        "label": "/var/log/reports.log"
+      },
+      {
+        "id": "file:/var/reports/inscrits-r\u00e9sum\u00e9.csv",
+        "kind": "file",
+        "label": "/var/reports/inscrits-r\u00e9sum\u00e9.csv"
+      },
+      {
+        "id": "http:api.stripe.com",
+        "kind": "http_out",
+        "label": "api.stripe.com"
+      },
+      {
+        "id": "http:external",
+        "kind": "http_out",
+        "label": "external HTTP"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "admin/refund.cfm::admin/refund",
+        "resource": "auth",
+        "op": "read"
+      },
+      {
+        "function": "admin/refund.cfm::admin/refund",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "admin/reports.cfm::admin/reports",
+        "resource": "db:events",
+        "op": "read"
+      },
+      {
+        "function": "bulletin.cfm::bulletin",
+        "resource": "file:/var/reports/inscrits-r\u00e9sum\u00e9.csv",
+        "op": "read"
+      },
+      {
+        "function": "event.cfm::event",
+        "resource": "db:events",
+        "op": "read"
+      },
+      {
+        "function": "includes/_audit.cfm::includes/_audit",
+        "resource": "db:audit_log",
+        "op": "write"
+      },
+      {
+        "function": "includes/_auth.cfm::includes/_auth",
+        "resource": "auth",
+        "op": "read"
+      },
+      {
+        "function": "index.cfm::index",
+        "resource": "db:events",
+        "op": "read"
+      },
+      {
+        "function": "lib/ReportMailer.cfc::ReportMailer.postSummary",
+        "resource": "db:mail_log",
+        "op": "write"
+      },
+      {
+        "function": "lib/ReportMailer.cfc::ReportMailer.postSummary",
+        "resource": "http:external",
+        "op": "write"
+      },
+      {
+        "function": "lib/ReportMailer.cfc::ReportMailer.sendSummary",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "lib/ReportMailer.cfc::ReportMailer.sendSummary",
+        "resource": "file:/var/log/reports.log",
+        "op": "write"
+      },
+      {
+        "function": "model/RegistrationService.cfc::RegistrationService.cancel",
+        "resource": "db:registrations",
+        "op": "write"
+      },
+      {
+        "function": "model/RegistrationService.cfc::RegistrationService.listForEvent",
+        "resource": "db:registrations",
+        "op": "read"
+      },
+      {
+        "function": "model/RegistrationService.cfc::RegistrationService.refund",
+        "resource": "db:registrations",
+        "op": "write"
+      },
+      {
+        "function": "model/RegistrationService.cfc::RegistrationService.register",
+        "resource": "db:registrations",
+        "op": "read"
+      },
+      {
+        "function": "model/RegistrationService.cfc::RegistrationService.register",
+        "resource": "db:registrations",
+        "op": "write"
+      },
+      {
+        "function": "reports/Application.cfc::Application.onRequestStart",
+        "resource": "auth",
+        "op": "read"
+      },
+      {
+        "function": "reports/monthly.cfm::reports/monthly",
+        "resource": "db:registrations",
+        "op": "read"
+      },
+      {
+        "function": "search.cfm::search",
+        "resource": "db:events",
+        "op": "read"
+      },
+      {
+        "function": "services/PaymentGateway.cfc::PaymentGateway.refund",
+        "resource": "db:dbo.RegistrationChargeId",
+        "op": "unknown"
+      },
+      {
+        "function": "services/PaymentGateway.cfc::PaymentGateway.refund",
+        "resource": "http:api.stripe.com",
+        "op": "write"
+      },
+      {
+        "function": "thanks.cfm::thanks",
+        "resource": "db:registrations",
+        "op": "read"
+      }
+    ],
+    "stats": {
+      "internal_calls": 9,
+      "unresolved_calls": 15,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "any",
+      "name": "ANY /",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /",
+      "handler": "index.cfm::index",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "index.cfm::index",
+          "line": 1,
+          "label": "ANY / -> index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "index.cfm::index",
+          "line": 2,
+          "label": "reads events",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:events",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "index.cfm::index"
+      ],
+      "resources": [
+        {
+          "resource": "db:events",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-registrations",
+      "name": "ANY /Registrations",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /Registrations",
+      "handler": "handlers/Registrations.cfc::Registrations.index",
+      "framework": "coldbox",
+      "method": "ANY",
+      "path": "/Registrations",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "handlers/Registrations.cfc::Registrations.index",
+          "line": 2,
+          "label": "ANY /Registrations -> Registrations.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "model/RegistrationService.cfc::RegistrationService.listForEvent",
+          "line": 5,
+          "label": "calls RegistrationService.listForEvent",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.listForEvent",
+          "line": 29,
+          "label": "reads registrations",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:registrations",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "handlers/Registrations.cfc::Registrations.index",
+        "model/RegistrationService.cfc::RegistrationService.listForEvent"
+      ],
+      "resources": [
+        {
+          "resource": "db:registrations",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-registrations-cancel",
+      "name": "ANY /Registrations/cancel",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /Registrations/cancel",
+      "handler": "handlers/Registrations.cfc::Registrations.cancel",
+      "framework": "coldbox",
+      "method": "ANY",
+      "path": "/Registrations/cancel",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "handlers/Registrations.cfc::Registrations.cancel",
+          "line": 9,
+          "label": "ANY /Registrations/cancel -> Registrations.cancel",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "model/RegistrationService.cfc::RegistrationService.cancel",
+          "line": 12,
+          "label": "calls RegistrationService.cancel",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.cancel",
+          "line": 37,
+          "label": "writes registrations",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:registrations",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "handlers/Registrations.cfc::Registrations.cancel",
+        "model/RegistrationService.cfc::RegistrationService.cancel"
+      ],
+      "resources": [
+        {
+          "resource": "db:registrations",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes registrations records",
+          "where": "model/RegistrationService.cfc:37"
+        },
+        {
+          "level": "info",
+          "text": "builds SQL on registrations by interpolating #variables# without <cfqueryparam>; verify it cannot be injected",
+          "where": "model/RegistrationService.cfc:37"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "handlers/Registrations.cfc:9"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-admin-refund-cfm",
+      "name": "ANY /admin/refund.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /admin/refund.cfm",
+      "handler": "admin/refund.cfm::admin/refund",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/admin/refund.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "admin/refund.cfm::admin/refund",
+          "line": 1,
+          "label": "ANY /admin/refund.cfm -> admin/refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "admin/refund.cfm::admin/refund",
+          "line": 1,
+          "label": "checks auth / credentials",
+          "effect_kind": "auth",
+          "op": "read",
+          "resource": "auth",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "admin/refund.cfm::admin/refund",
+          "line": 2,
+          "label": "checks auth / credentials",
+          "effect_kind": "auth",
+          "op": "read",
+          "resource": "auth",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "call",
+          "function": "includes/_audit.cfm::includes/_audit",
+          "line": 8,
+          "label": "calls includes/_audit",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "includes/_audit.cfm::includes/_audit",
+          "line": 1,
+          "label": "writes audit_log",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:audit_log",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "call",
+          "function": "model/RegistrationService.cfc::RegistrationService.refund",
+          "line": 10,
+          "label": "calls RegistrationService.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 7,
+          "depth": 2,
+          "kind": "call",
+          "function": "services/PaymentGateway.cfc::PaymentGateway.refund",
+          "line": 20,
+          "label": "calls PaymentGateway.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 8,
+          "depth": 2,
+          "kind": "effect",
+          "function": "services/PaymentGateway.cfc::PaymentGateway.refund",
+          "line": 4,
+          "label": "queries dbo.RegistrationChargeId",
+          "effect_kind": "db",
+          "op": "unknown",
+          "resource": "db:dbo.RegistrationChargeId",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 9,
+          "depth": 2,
+          "kind": "effect",
+          "function": "services/PaymentGateway.cfc::PaymentGateway.refund",
+          "line": 8,
+          "label": "sends to api.stripe.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:api.stripe.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 10,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.refund",
+          "line": 21,
+          "label": "writes registrations",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:registrations",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 11,
+          "depth": 0,
+          "kind": "effect",
+          "function": "admin/refund.cfm::admin/refund",
+          "line": 11,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "admin/refund.cfm::admin/refund",
+        "includes/_audit.cfm::includes/_audit",
+        "model/RegistrationService.cfc::RegistrationService.refund",
+        "services/PaymentGateway.cfc::PaymentGateway.refund"
+      ],
+      "resources": [
+        {
+          "resource": "auth",
+          "op": "read"
+        },
+        {
+          "resource": "db:audit_log",
+          "op": "write"
+        },
+        {
+          "resource": "db:dbo.RegistrationChargeId",
+          "op": "unknown"
+        },
+        {
+          "resource": "db:registrations",
+          "op": "write"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "http:api.stripe.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes audit_log",
+          "where": "includes/_audit.cfm:1"
+        },
+        {
+          "level": "info",
+          "text": "builds SQL on audit_log by interpolating #variables# without <cfqueryparam>; verify it cannot be injected",
+          "where": "includes/_audit.cfm:1"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "calls stored procedure dbo.RegistrationChargeId; its effects are not visible here",
+          "where": "services/PaymentGateway.cfc:4"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (api.stripe.com)",
+          "where": "services/PaymentGateway.cfc:8"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes registrations",
+          "where": "model/RegistrationService.cfc:21"
+        },
+        {
+          "level": "info",
+          "text": "builds SQL on registrations by interpolating #variables# without <cfqueryparam>; verify it cannot be injected",
+          "where": "model/RegistrationService.cfc:21"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "admin/refund.cfm:11"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "cflogin"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "any-admin-reports-cfm",
+      "name": "ANY /admin/reports.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /admin/reports.cfm",
+      "handler": "admin/reports.cfm::admin/reports",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/admin/reports.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "admin/reports.cfm::admin/reports",
+          "line": 1,
+          "label": "ANY /admin/reports.cfm -> admin/reports",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "includes/_auth.cfm::includes/_auth",
+          "line": 1,
+          "label": "calls includes/_auth",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "includes/_auth.cfm::includes/_auth",
+          "line": 1,
+          "label": "checks auth / credentials",
+          "effect_kind": "auth",
+          "op": "read",
+          "resource": "auth",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "includes/_auth.cfm::includes/_auth",
+          "line": 2,
+          "label": "checks auth / credentials",
+          "effect_kind": "auth",
+          "op": "read",
+          "resource": "auth",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "admin/reports.cfm::admin/reports",
+          "line": 2,
+          "label": "reads events",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:events",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "admin/reports.cfm::admin/reports",
+        "includes/_auth.cfm::includes/_auth"
+      ],
+      "resources": [
+        {
+          "resource": "auth",
+          "op": "read"
+        },
+        {
+          "resource": "db:events",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-bulletin-cfm",
+      "name": "ANY /bulletin.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /bulletin.cfm",
+      "handler": "bulletin.cfm::bulletin",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/bulletin.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "bulletin.cfm::bulletin",
+          "line": 1,
+          "label": "ANY /bulletin.cfm -> bulletin",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "bulletin.cfm::bulletin",
+          "line": 2,
+          "label": "file read /var/reports/inscrits-r\u00e9sum\u00e9.csv",
+          "effect_kind": "file",
+          "op": "read",
+          "resource": "file:/var/reports/inscrits-r\u00e9sum\u00e9.csv",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "bulletin.cfm::bulletin"
+      ],
+      "resources": [
+        {
+          "resource": "file:/var/reports/inscrits-r\u00e9sum\u00e9.csv",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-customtags-status-badge-cfm",
+      "name": "ANY /customtags/status_badge.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /customtags/status_badge.cfm",
+      "handler": "customtags/status_badge.cfm::customtags/status_badge",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/customtags/status_badge.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "customtags/status_badge.cfm::customtags/status_badge",
+          "line": 1,
+          "label": "ANY /customtags/status_badge.cfm -> customtags/status_badge",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "customtags/status_badge.cfm::customtags/status_badge"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-event-cfm",
+      "name": "ANY /event.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /event.cfm",
+      "handler": "event.cfm::event",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/event.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "event.cfm::event",
+          "line": 1,
+          "label": "ANY /event.cfm -> event",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "event.cfm::event",
+          "line": 2,
+          "label": "reads events",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:events",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "event.cfm::event"
+      ],
+      "resources": [
+        {
+          "resource": "db:events",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-includes-audit-cfm",
+      "name": "ANY /includes/_audit.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /includes/_audit.cfm",
+      "handler": "includes/_audit.cfm::includes/_audit",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/includes/_audit.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "includes/_audit.cfm::includes/_audit",
+          "line": 1,
+          "label": "ANY /includes/_audit.cfm -> includes/_audit",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "includes/_audit.cfm::includes/_audit",
+          "line": 1,
+          "label": "writes audit_log",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:audit_log",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "includes/_audit.cfm::includes/_audit"
+      ],
+      "resources": [
+        {
+          "resource": "db:audit_log",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes audit_log",
+          "where": "includes/_audit.cfm:1"
+        },
+        {
+          "level": "info",
+          "text": "builds SQL on audit_log by interpolating #variables# without <cfqueryparam>; verify it cannot be injected",
+          "where": "includes/_audit.cfm:1"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "includes/_audit.cfm:1"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-includes-auth-cfm",
+      "name": "ANY /includes/_auth.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /includes/_auth.cfm",
+      "handler": "includes/_auth.cfm::includes/_auth",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/includes/_auth.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "includes/_auth.cfm::includes/_auth",
+          "line": 1,
+          "label": "ANY /includes/_auth.cfm -> includes/_auth",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "includes/_auth.cfm::includes/_auth",
+          "line": 1,
+          "label": "checks auth / credentials",
+          "effect_kind": "auth",
+          "op": "read",
+          "resource": "auth",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "includes/_auth.cfm::includes/_auth",
+          "line": 2,
+          "label": "checks auth / credentials",
+          "effect_kind": "auth",
+          "op": "read",
+          "resource": "auth",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "includes/_auth.cfm::includes/_auth"
+      ],
+      "resources": [
+        {
+          "resource": "auth",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "cflogin"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "any-index-cfm-action-registrations-create",
+      "name": "ANY /index.cfm?action=registrations.create",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /index.cfm?action=registrations.create",
+      "handler": "controllers/registrations.cfc::registrations.create",
+      "framework": "fw1",
+      "method": "ANY",
+      "path": "/index.cfm?action=registrations.create",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "controllers/registrations.cfc::registrations.create",
+          "line": 7,
+          "label": "ANY /index.cfm?action=registrations.create -> registrations.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "model/RegistrationService.cfc::RegistrationService.register",
+          "line": 9,
+          "label": "calls RegistrationService.register",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.register",
+          "line": 7,
+          "label": "writes registrations",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:registrations",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.register",
+          "line": 13,
+          "label": "reads registrations",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:registrations",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "controllers/registrations.cfc::registrations.create",
+        "model/RegistrationService.cfc::RegistrationService.register"
+      ],
+      "resources": [
+        {
+          "resource": "db:registrations",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes registrations",
+          "where": "model/RegistrationService.cfc:7"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "controllers/registrations.cfc:7"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-lib-reportmailer-cfc-method-health",
+      "name": "ANY /lib/ReportMailer.cfc?method=health",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /lib/ReportMailer.cfc?method=health",
+      "handler": "lib/ReportMailer.cfc::ReportMailer.health",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/lib/ReportMailer.cfc?method=health",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/ReportMailer.cfc::ReportMailer.health",
+          "line": 17,
+          "label": "ANY /lib/ReportMailer.cfc?method=health -> ReportMailer.health",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/ReportMailer.cfc::ReportMailer.health"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-register-cfm",
+      "name": "ANY /register.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /register.cfm",
+      "handler": "register.cfm::register",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/register.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "register.cfm::register",
+          "line": 1,
+          "label": "ANY /register.cfm -> register",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "model/RegistrationService.cfc::RegistrationService.register",
+          "line": 5,
+          "label": "calls RegistrationService.register",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.register",
+          "line": 7,
+          "label": "writes registrations",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:registrations",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "model/RegistrationService.cfc::RegistrationService.register",
+          "line": 13,
+          "label": "reads registrations",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:registrations",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "model/RegistrationService.cfc::RegistrationService.register",
+        "register.cfm::register"
+      ],
+      "resources": [
+        {
+          "resource": "db:registrations",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes registrations",
+          "where": "model/RegistrationService.cfc:7"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "register.cfm:1"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-reports-monthly-cfm",
+      "name": "ANY /reports/monthly.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /reports/monthly.cfm",
+      "handler": "reports/monthly.cfm::reports/monthly",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/reports/monthly.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "reports/monthly.cfm::reports/monthly",
+          "line": 1,
+          "label": "ANY /reports/monthly.cfm -> reports/monthly",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "reports/monthly.cfm::reports/monthly",
+          "line": 1,
+          "label": "reads registrations",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:registrations",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "reports/monthly.cfm::reports/monthly"
+      ],
+      "resources": [
+        {
+          "resource": "db:registrations",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "reports/Application.cfc::onRequestStart"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "any-search-cfm",
+      "name": "ANY /search.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /search.cfm",
+      "handler": "search.cfm::search",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/search.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "search.cfm::search",
+          "line": 1,
+          "label": "ANY /search.cfm -> search",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "search.cfm::search",
+          "line": 3,
+          "label": "reads events",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:events",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "search.cfm::search",
+          "line": 6,
+          "label": "reads events",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:events",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "search.cfm::search"
+      ],
+      "resources": [
+        {
+          "resource": "db:events",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "builds SQL on events by interpolating #variables# without <cfqueryparam>; verify it cannot be injected",
+          "where": "search.cfm:3"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-thanks-cfm",
+      "name": "ANY /thanks.cfm",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /thanks.cfm",
+      "handler": "thanks.cfm::thanks",
+      "framework": "cfml",
+      "method": "ANY",
+      "path": "/thanks.cfm",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "thanks.cfm::thanks",
+          "line": 1,
+          "label": "ANY /thanks.cfm -> thanks",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "thanks.cfm::thanks",
+          "line": 2,
+          "label": "reads registrations",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:registrations",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "customtags/status_badge.cfm::customtags/status_badge",
+          "line": 6,
+          "label": "calls customtags/status_badge",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "customtags/status_badge.cfm::customtags/status_badge",
+        "thanks.cfm::thanks"
+      ],
+      "resources": [
+        {
+          "resource": "db:registrations",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "index",
+      "flow_id": "any",
+      "description": "ANY /. Reads events.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "track": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_registrations",
+      "flow_id": "any-registrations",
+      "description": "ANY /Registrations. Reads registrations.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/Registrations",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "any (structure not inferred -- review)"
+          },
+          "rc": {
+            "type": "object",
+            "description": "struct (structure not inferred -- review)"
+          },
+          "eventId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "rc"
+        ]
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_registrations_cancel",
+      "flow_id": "any-registrations-cancel",
+      "description": "ANY /Registrations/cancel. Changes registrations.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/Registrations/cancel",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "any (structure not inferred -- review)"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "event"
+        ]
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_admin_refund_cfm",
+      "flow_id": "any-admin-refund-cfm",
+      "description": "ANY /admin/refund.cfm. Reads auth / credentials. Changes api.stripe.com, audit_log, dbo.RegistrationChargeId, email, registrations.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/admin/refund.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "description": "query-string parameter"
+          },
+          "email": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_admin_reports_cfm",
+      "flow_id": "any-admin-reports-cfm",
+      "description": "ANY /admin/reports.cfm. Reads auth / credentials, events.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/admin/reports.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_bulletin_cfm",
+      "flow_id": "any-bulletin-cfm",
+      "description": "ANY /bulletin.cfm. Reads /var/reports/inscrits-r\u00e9sum\u00e9.csv.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/bulletin.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_customtags_status_badge_cfm",
+      "flow_id": "any-customtags-status-badge-cfm",
+      "description": "ANY /customtags/status_badge.cfm.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/customtags/status_badge.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_event_cfm",
+      "flow_id": "any-event-cfm",
+      "description": "ANY /event.cfm. Reads events.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/event.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_includes__audit_cfm",
+      "flow_id": "any-includes-audit-cfm",
+      "description": "ANY /includes/_audit.cfm. Changes audit_log.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/includes/_audit.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_includes__auth_cfm",
+      "flow_id": "any-includes-auth-cfm",
+      "description": "ANY /includes/_auth.cfm. Reads auth / credentials.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/includes/_auth.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_index_cfm_action_registrations_create",
+      "flow_id": "any-index-cfm-action-registrations-create",
+      "description": "ANY /index.cfm?action=registrations.create. Changes registrations.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/index.cfm?action=registrations.create",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rc": {
+            "type": "object",
+            "description": "struct (structure not inferred -- review)"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rc"
+        ]
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_lib_report_mailer_cfc_method_health",
+      "flow_id": "any-lib-reportmailer-cfc-method-health",
+      "description": "ANY /lib/ReportMailer.cfc?method=health.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/lib/ReportMailer.cfc?method=health",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_register_cfm",
+      "flow_id": "any-register-cfm",
+      "description": "ANY /register.cfm. Changes registrations.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/register.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "form field"
+          },
+          "email": {
+            "type": "string",
+            "description": "form field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_reports_monthly_cfm",
+      "flow_id": "any-reports-monthly-cfm",
+      "description": "ANY /reports/monthly.cfm. Reads registrations.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/reports/monthly.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_search_cfm",
+      "flow_id": "any-search-cfm",
+      "description": "ANY /search.cfm. Reads events.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/search.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_thanks_cfm",
+      "flow_id": "any-thanks-cfm",
+      "description": "ANY /thanks.cfm. Reads registrations.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/thanks.cfm",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "includes-agent",
+        "name": "Includes agent",
+        "role": "specialist",
+        "description": "Handles includes requests with 0 tools; 1 changes data and needs approval.",
+        "domain": "includes",
+        "flows": [
+          "any-includes-audit-cfm",
+          "any-includes-auth-cfm"
+        ],
+        "tool_flows": [],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "registrations-agent",
+        "name": "Registrations agent",
+        "role": "specialist",
+        "description": "Handles registrations requests with 0 tools; 1 changes data and needs approval.",
+        "domain": "registrations",
+        "flows": [
+          "any-registrations",
+          "any-registrations-cancel"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      },
+      {
+        "id": "bulletin-cfm-agent",
+        "name": "Bulletin cfm agent",
+        "role": "specialist",
+        "description": "Handles bulletin cfm requests with 0 tools, all read-only.",
+        "domain": "bulletin-cfm",
+        "flows": [
+          "any-bulletin-cfm"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "customtags-agent",
+        "name": "Customtags agent",
+        "role": "specialist",
+        "description": "Handles customtags requests with 0 tools, all read-only.",
+        "domain": "customtags",
+        "flows": [
+          "any-customtags-status-badge-cfm"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "event-cfm-agent",
+        "name": "Event cfm agent",
+        "role": "specialist",
+        "description": "Handles event cfm requests with 0 tools, all read-only.",
+        "domain": "event-cfm",
+        "flows": [
+          "any-event-cfm"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "events-agent",
+        "name": "Events agent",
+        "role": "specialist",
+        "description": "Handles events requests with 0 tools, all read-only.",
+        "domain": "events",
+        "flows": [
+          "any"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "index-cfm-action-registrations-create-agent",
+        "name": "Index cfm action registrations create agent",
+        "role": "specialist",
+        "description": "Handles index cfm action registrations create requests with 0 tools; 1 changes data and needs approval.",
+        "domain": "index-cfm-action-registrations-create",
+        "flows": [
+          "any-index-cfm-action-registrations-create"
+        ],
+        "tool_flows": [],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "other-agent",
+        "name": "Other agent",
+        "role": "specialist",
+        "description": "Handles other requests with 0 tools; 2 change data and need approval.",
+        "domain": "other",
+        "flows": [
+          "any-lib-reportmailer-cfc-method-health",
+          "any-admin-refund-cfm",
+          "any-register-cfm",
+          "any-reports-monthly-cfm",
+          "any-admin-reports-cfm",
+          "any-search-cfm",
+          "any-thanks-cfm"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "any-admin-reports-cfm",
+        "any-bulletin-cfm",
+        "any-lib-reportmailer-cfc-method-health",
+        "any-reports-monthly-cfm"
+      ],
+      "evidence": [
+        "ANY /admin/reports.cfm: report",
+        "ANY /bulletin.cfm: file",
+        "ANY /lib/ReportMailer.cfc?method=health: report",
+        "ANY /reports/monthly.cfm: report"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "any-customtags-status-badge-cfm"
+      ],
+      "evidence": [
+        "ANY /customtags/status_badge.cfm: status"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 4 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 8 specialist agent(s) over the phase 1-2 tools and add 2 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 18,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

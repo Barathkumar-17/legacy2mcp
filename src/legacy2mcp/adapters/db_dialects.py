@@ -2006,6 +2006,178 @@ class SybaseAseDialect(DbDialect):
         return "[" + identifier.replace("]", "]]") + "]"
 
 
+# syscolumns.coltype % 256 -> type name. Codes 40 and 41 are opaque types
+# (LVARCHAR, BLOB, CLOB and the like); for those the real name
+# is in sysxtdtypes. Anything not listed here is passed through as its code.
+_INFORMIX_COLUMN_TYPES: dict[int, str] = {
+    0: "CHAR",
+    1: "SMALLINT",
+    2: "INTEGER",
+    3: "FLOAT",
+    4: "SMALLFLOAT",
+    5: "DECIMAL",
+    6: "SERIAL",
+    7: "DATE",
+    8: "MONEY",
+    10: "DATETIME",
+    11: "BYTE",
+    12: "TEXT",
+    13: "VARCHAR",
+    14: "INTERVAL",
+    15: "NCHAR",
+    16: "NVARCHAR",
+    17: "INT8",
+    18: "SERIAL8",
+    19: "SET",
+    20: "MULTISET",
+    21: "LIST",
+    22: "ROW",
+    23: "COLLECTION",
+    43: "LVARCHAR",
+    45: "BOOLEAN",
+    52: "BIGINT",
+    53: "BIGSERIAL",
+}
+_INFORMIX_OPAQUE_TYPES = (40, 41)
+_INFORMIX_SERIAL_TYPES = (6, 18, 53)
+_INFORMIX_NOT_NULL = 256
+
+
+def _informix_type_name(coltype: int, extended_name: str | None) -> str:
+    base = coltype % 256
+    if base in _INFORMIX_OPAQUE_TYPES and extended_name and extended_name.strip():
+        return extended_name.strip().upper()
+    return _INFORMIX_COLUMN_TYPES.get(base, str(base))
+
+
+def _informix_connection_string(dsn: str) -> str:
+    """The DSN with DELIMIDENT=y added (replacing any DELIMIDENT already in
+    it). A value with no `=` is taken as a data-source name."""
+    if "=" not in dsn:
+        dsn = f"DSN={dsn}"
+    parts = [
+        part for part in _split_odbc_connection_string(dsn)
+        if part.partition("=")[0].strip().casefold() != "delimident"
+    ]
+    parts.append("DELIMIDENT=y")
+    return ";".join(parts)
+
+
+class InformixDialect(DbDialect):
+    """IBM Informix through ``pyodbc`` and IBM's Informix ODBC driver
+    (from the Client SDK). The DSN is an ODBC connection string or a
+    data-source name.
+
+    Identifiers are double-quoted. Informix only reads "name" as an
+    identifier when DELIMIDENT is on, so connect() always turns it on. The
+    side effect is that a named query has to use single quotes for string
+    literals, since "open" would now mean a column called open.
+
+    A schema here is the table owner. Left out, it's the connecting user."""
+
+    name = "informix"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import pyodbc
+
+        # Autocommit, because a database created without logging has no
+        # transactions and refuses a commit.
+        return pyodbc.connect(
+            _informix_connection_string(dsn), timeout=max(1, int(timeout_seconds)), autocommit=True
+        )
+
+    @staticmethod
+    def _table_filter(table: str | None, db_schema: str | None) -> tuple[str, tuple]:
+        # owner is CHAR(32), so it comes back padded with spaces. Two SQL
+        # forms instead of COALESCE(?, USER) so the driver never has to bind
+        # a NULL it can't type.
+        sql = "t.tabid >= 100 AND t.tabtype = 'T'"
+        params: tuple = ()
+        if table is not None:
+            sql += " AND t.tabname = ?"
+            params += (table,)
+        if db_schema:
+            sql += " AND TRIM(t.owner) = ?"
+            params += (db_schema,)
+        else:
+            sql += " AND TRIM(t.owner) = USER"
+        return sql, params
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        where, params = self._table_filter(None, db_schema)
+        cur = conn.cursor()
+        cur.execute(f"SELECT t.tabname FROM systables t WHERE {where} ORDER BY t.tabname", params)
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        where, params = self._table_filter(table, db_schema)
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT c.colno, c.colname, c.coltype, x.name "
+            "FROM syscolumns c "
+            "JOIN systables t ON t.tabid = c.tabid "
+            "LEFT JOIN sysxtdtypes x ON x.extended_id = c.extended_id AND c.extended_id > 0 "
+            f"WHERE {where} "
+            "ORDER BY c.colno",
+            params,
+        )
+        columns = cur.fetchall()
+        if not columns:
+            return []
+
+        cur.execute(
+            "SELECT d.colno FROM sysdefaults d "
+            "JOIN systables t ON t.tabid = d.tabid "
+            f"WHERE {where}",
+            params,
+        )
+        with_default = {r[0] for r in cur.fetchall()}
+
+        # There's no key-column view. The primary key's index lists its
+        # columns as numbers in part1..part16 (negative when the column is
+        # descending, 0 for an unused slot), which match syscolumns.colno.
+        parts = ", ".join(f"i.part{n}" for n in range(1, 17))
+        cur.execute(
+            f"SELECT {parts} FROM sysconstraints k "
+            "JOIN sysindexes i ON i.idxname = k.idxname AND i.tabid = k.tabid "
+            "JOIN systables t ON t.tabid = k.tabid "
+            f"WHERE k.constrtype = 'P' AND {where}",
+            params,
+        )
+        key_columns = {abs(p) for row in cur.fetchall() for p in row if p}
+
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=_informix_type_name(coltype, extended_name),
+                nullable=not coltype & _INFORMIX_NOT_NULL,
+                has_default=colno in with_default or coltype % 256 in _INFORMIX_SERIAL_TYPES,
+                primary_key=colno in key_columns,
+            )
+            for colno, name, coltype, extended_name in columns
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        raise NotImplementedError("Informix SPL routine introspection is not supported yet.")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_prefix(sql, "FIRST {n}", row_limit)
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        order: list[str] = []
+
+        def _replace(match: re.Match) -> str:
+            order.append(match.group(1))
+            return "?"
+
+        translated = _PARAM_TOKEN.sub(_replace, sql)
+        cur = conn.cursor()
+        cur.execute(translated, [params[name] for name in order])
+        # No commit(): the connection is in autocommit mode (see connect()).
+        return self._rows_from_cursor(cur)
+
+
 _DIALECTS: dict[str, type[DbDialect]] = {
     "postgres": PostgresDialect,
     "mssql": SqlServerDialect,
@@ -2019,6 +2191,7 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "mysql": MySqlDialect,
     "openedge": OpenEdgeDialect,
     "sybase": SybaseAseDialect,
+    "informix": InformixDialect,
 }
 
 

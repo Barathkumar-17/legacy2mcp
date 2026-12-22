@@ -24,7 +24,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   values that may be logged, so an undeclared argument is redacted too. The `hl7`
   parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
   fake MLLP endpoint only.
+- **MQTT adapter** (#110): a new `type: mqtt` adapter for telemetry. Each
+  topic listed in config gets a read-only `latest_<topic>` tool, which
+  connects with a clean session, subscribes, returns the retained value or up
+  to `max_messages` messages published within `wait_seconds`, and
+  disconnects, so nothing stays subscribed between calls. A
+  `publish_<topic>` tool exists only for topics marked `direction: write` or
+  `both` when `allow_write_operations: true`; topics are read-only by
+  default. No tool takes a topic, a topic with `+` or `#` needs
+  `wildcard: true` and can only be read, and unknown config keys are errors.
+  The broker URL and TLS CA, certificate and key paths come from environment
+  variables, payloads are capped by `max_payload_bytes`, and failures are
+  `AdapterError`s that never show the password. Install with
+  `pip install "legacy2mcp[mqtt]"`.
+- **FHIR CapabilityStatement discovery** (#174): `legacy2mcp discover` now
+  accepts a live `--fhir-url` or offline `--fhir-metadata-file`, validates a
+  REST server CapabilityStatement, and emits only advertised resource reads
+  and searches. Simple search parameters and `_count` become typed inputs;
+  unsupported FHIR shapes are omitted and flagged for review. Writes, custom
+  operations, history, vread, referenced definitions, and Bundle link
+  traversal are never emitted. Live discovery fetches only `/metadata`, and
+  generated REST configs use `application/fhir+json` while keeping writes off.
+- **Perl analyzer** (#72): `legacy2mcp analyze` reads Perl codebases offline with
+  `tree-sitter-perl`. Entry points come from CGI scripts (one route at the
+  file's own path, `POST` when it reads form data), Mojolicious::Lite routes,
+  Mojolicious route tables including `$r->under('/admin')` bridges whose prefix
+  and auth check the routes under them inherit, Dancer/Dancer2 routes with
+  `prefix`, and Catalyst `:Path`/`:Local`/`:Global`/`:Chained` actions whose
+  chained path is built from their ancestors and whose captures are named after
+  the parameters they fill. Side effects cover DBI `do`/`prepare`/`execute` with
+  the table and verb taken from the SQL string (heredocs included), DBIx::Class
+  `create`/`update`/`delete` against the result class named in
+  `->model('DB::Order')`, LWP::UserAgent/HTTP::Tiny/Mojo::UserAgent/WWW::Mechanize,
+  Net::SMTP/Email::Sender/MIME::Lite and `open` pipes to `sendmail`, `open`
+  writes, `unlink`/`rename`, File::Path, File::Slurp, Path::Tiny, and
+  `authenticate`/`login`/password changes. A bridge counts as authentication
+  only when its target action is an auth check, and `:Action` alone is a
+  callable rather than a route. Nothing in the scanned repo is executed and no
+  Perl toolchain is needed.
 
+## [0.10.0] - 2026-12-21
+
+### Added
+- **Fastify routes in `legacy2mcp analyze`** (#293): `fastify.get(...)` and the
+  other verbs on an instance made by `fastify()` / `Fastify()` (including
+  `require("fastify")()`), `fastify.route({ method, url, handler })`, and
+  `fastify.register(plugin, { prefix })` as a mount. A route's
+  `(request, reply)` handler arguments are not tool inputs.
+- **"How risk is decided" table in `docs/analyze.md`** (#289): one row per
+  side-effect kind and op, checked against `analysis/risk/rules.py` by a test
+  so the docs can't drift from the rules.
+- **IBM Informix database dialect** (#89): `dialect: informix` reads user
+  tables, columns (with `coltype` decoded to type names) and primary keys from
+  the Informix system catalog over optional `pyodbc`
+  (`pip install "legacy2mcp[db-informix]"`), translates `:name` parameters to
+  ordered `?` placeholders, caps table selects with `SELECT FIRST n`, and
+  double-quotes identifiers with `DELIMIDENT=y` set on the connection. The IBM
+  Informix ODBC driver must be installed separately; SPL routines aren't read yet.
+- **Amazon SQS queues in the queue adapter** (#277): `broker: sqs` gives each
+  configured queue its own allowlisted `url` (`https://`, or `http://` only for
+  localhost; `ListQueues` is never called) and a read-only `depth_<queue>` tool
+  with approximate visible, in-flight and delayed counts from
+  `GetQueueAttributes`. `peek_<queue>` calls `ReceiveMessage` with
+  `VisibilityTimeout=0`, never `DeleteMessage`, and refuses queues with a
+  redrive policy unless `allow_redrive_peek: true` (SQS counts the receive
+  toward `maxReceiveCount`); `max_messages` is capped at 10. `publish_<queue>`
+  keeps the existing `allow_write_operations` opt-in. Region and optional
+  credential env var names come from config, otherwise the standard AWS chain
+  is used; `boto3` is imported lazily from the new `queue-sqs` extra.
+- **ColdFusion (CFML) analyzer** (#73): `legacy2mcp analyze` reads `.cfm` pages and
+  `.cfc` components offline, with a built-in tag scanner and a separate scanner for
+  the script dialect, so there is no parser to install and nothing is compiled or
+  run. Entry points: every page at its own path (`index.cfm` is its directory,
+  `Application.cfm` is not a URL), `<cffunction access="remote">` at
+  `/path/File.cfc?method=name`, ColdBox handler actions at `/{handler}/{action}`
+  under the framework's default route, and FW/1 controller actions at
+  `/index.cfm?action={section}.{item}`. Side effects: `<cfquery>` and
+  `queryExecute()` with the SQL verb and table read from the literal text of the
+  statement, so a `#variables#` hole does not hide the read, and an
+  unparameterized hole is reported as the injection risk it is;
+  `<cfstoredproc>`, `<cfhttp>`, `<cfmail>`, `<cffile>`/`<cfdirectory>` and the
+  `file*()` functions, including their CFScript forms and `new http(...).send()`;
+  and `<cflogin>`/`<cfloginuser>`/`<cflogout>`/`getAuthUser()`. Inputs come from
+  `url.`/`form.` reads, `<cfparam>`, `<cfargument>`, ColdBox's `event.getValue()`
+  and FW/1's `rc`. `createObject`, `new`, `getInstance()`, `<cfobject>`,
+  `<cfinvoke>`, `<cfinclude>`, `<cfmodule>` and custom tags are followed, so a
+  refund behind a service object or a write in an included template or custom tag
+  still makes its page high-risk. A login check in the closest
+  `Application.cfc`'s `onRequestStart` counts as auth for the pages it covers,
+  and a file saved as Windows-1252 is decoded as such. A fixture app
+  (`cf_registrations`) and its golden file, 48 snippet tests, and the limits
+  written down in `docs/analyze.md`.
 - **Kafka topics in the queue adapter** (#9): `broker: kafka` gives each listed
   topic a `peek_<topic>` and, with `allow_write_operations: true`, a
   `publish_<topic>` tool. Peek returns the newest `max_messages` messages
@@ -35,6 +125,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   come from environment variables. `confluent-kafka` is lazy and optional:
   `pip install "legacy2mcp[kafka]"`.
 
+- **MongoDB adapter, read-only** (#97): a new `type: mongodb` adapter. Each
+  collection listed in config becomes one `find_<collection>` tool whose
+  arguments are the fields marked `filter: equality` (one scalar each) or
+  `filter: range` (`<name>_gte` / `<name>_lte`), plus a `limit` capped at
+  `max_rows`. The adapter builds the filter itself, so no query document,
+  `$where`, pipeline or other operator ever comes from the model; dict/list
+  values and `$` keys are refused. The projection is always the field
+  allowlist, queries carry `max_time_ms`, `ObjectId`/`datetime` arguments are
+  converted, and BSON values come back JSON-safe. The connection string comes
+  from `dsn_env` and never appears in errors. `pymongo` is an optional extra
+  (`legacy2mcp[mongodb]`). Writes and drafting fields from sampled documents
+  at `init` are a follow-up.
+- **NestJS global route prefixes** (#235): the JavaScript/TypeScript
+  analyzer now detects static prefixes configured using
+  `app.setGlobalPrefix()` and applies them to NestJS controller routes
+  across files. Global prefixes and controller paths are combined,
+  with leading and trailing slashes normalized. Prefixes are applied
+  unconditionally, including when a controller path already contains
+  the same prefix. Static excluded routes are respected, including ones
+  written with route params (`users/:id`); dynamic, wildcard or regex
+  prefix/exclusion configurations leave the prefix unapplied rather than
+  guessed.
 - **Oracle stored procedures** (#10): `procedures:` now works on `dialect: oracle` for
   standalone procedures and functions. A call is an anonymous PL/SQL block with named
   notation and every value bound, so a defaulted `IN` parameter can be left out; `OUT` and

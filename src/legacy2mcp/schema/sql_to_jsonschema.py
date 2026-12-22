@@ -30,6 +30,10 @@ _SQL_TYPE_MAP: dict[str, tuple[str, str | None]] = {
     "tinyint": ("integer", None),
     "mediumint": ("integer", None),
     "recid": ("integer", None),
+    # Informix auto-numbered integers
+    "serial": ("integer", None),
+    "serial8": ("integer", None),
+    "bigserial": ("integer", None),
     # fixed/floating point
     "numeric": ("number", None),
     "decimal": ("number", None),
@@ -38,6 +42,7 @@ _SQL_TYPE_MAP: dict[str, tuple[str, str | None]] = {
     "float": ("number", None),
     "float4": ("number", None),
     "float8": ("number", None),
+    "smallfloat": ("number", None),
     "double precision": ("number", None),
     "double": ("number", None),
     "binary_float": ("number", None),
@@ -52,6 +57,7 @@ _SQL_TYPE_MAP: dict[str, tuple[str, str | None]] = {
     "nchar": ("string", None),
     "nvarchar": ("string", None),
     "nvarchar2": ("string", None),
+    "lvarchar": ("string", None),
     "text": ("string", None),
     "ntext": ("string", None),
     "clob": ("string", None),

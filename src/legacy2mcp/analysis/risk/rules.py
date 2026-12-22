@@ -11,7 +11,13 @@ from __future__ import annotations
 
 import re
 
-from legacy2mcp.analysis.model import RISK_LEVELS, EntryPoint, RiskReason, SideEffect
+from legacy2mcp.analysis.model import (
+    INTERPOLATED_SQL_SUFFIX,
+    RISK_LEVELS,
+    EntryPoint,
+    RiskReason,
+    SideEffect,
+)
 from legacy2mcp.discovery.heuristics import looks_like_write
 
 READ_ONLY, LOW, HIGH = RISK_LEVELS
@@ -62,7 +68,17 @@ def _middleware_name(qualified: str) -> str:
     return name
 
 
+# The CFML app-wide gate, as _apply_cfml_application_guard() writes it:
+# "<directory>/Application.cfc::onRequestStart". Only that marker counts; a
+# middleware that merely has "onRequest" in its name is not authentication.
+_CFML_APPLICATION_GUARD_RE = re.compile(r"(^|/)Application\.cfc::onRequest(Start)?$")
+
+
 def is_auth_middleware(qualified: str) -> bool:
+    if _CFML_APPLICATION_GUARD_RE.search(qualified):
+        # CFML: Application.cfc's per-request prelude runs before every page, so
+        # a login check in onRequestStart/onRequest is the app-wide gate.
+        return True
     name = _middleware_name(qualified)
     return bool(_AUTH_MIDDLEWARE_RE.search(name)) and not _NOT_AUTH_MIDDLEWARE_RE.search(name)
 
@@ -100,8 +116,31 @@ def max_level(*levels: str) -> str:
     return max(ranked, key=RISK_LEVELS.index) if ranked else READ_ONLY
 
 
+def sql_verb(effect: SideEffect) -> str:
+    """The SQL verb of a db effect, without the interpolation marker."""
+    verb = effect.verb
+    if verb.endswith(INTERPOLATED_SQL_SUFFIX):
+        return verb[: -len(INTERPOLATED_SQL_SUFFIX)]
+    return verb
+
+
 def is_delete(effect: SideEffect) -> bool:
-    return effect.verb.lower() in DELETE_VERBS
+    return sql_verb(effect).lower() in DELETE_VERBS
+
+
+def effect_notes(effect: SideEffect, resource_label: str = "") -> list[tuple[str, str]]:
+    """Advisory reasons for one side effect. An "info" reason never raises a
+    flow's risk level, so this is where a shape worth a human's look is
+    reported without turning a read into a write."""
+    notes: list[tuple[str, str]] = []
+    if effect.kind == "db" and effect.verb.endswith(INTERPOLATED_SQL_SUFFIX):
+        target = resource_label or effect.detail or "the database"
+        notes.append((
+            "info",
+            f"builds SQL on {target} by interpolating #variables# without <cfqueryparam>;"
+            " verify it cannot be injected",
+        ))
+    return notes
 
 
 def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, str | None]:
@@ -130,6 +169,8 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
                 return LOW, "runs dynamic SQL (EXECUTE IMMEDIATE); verify its effects"
             if effect.verb == "unresolved source":
                 return LOW, "PL/SQL source could not be resolved; verify its effects"
+            if effect.verb == "stored procedure":
+                return LOW, f"calls stored procedure {target}; its effects are not visible here"
             return LOW, "runs SQL that couldn't be classified as read or write"
         if is_delete(effect):
             return HIGH, f"deletes {target} records"

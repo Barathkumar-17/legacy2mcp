@@ -142,7 +142,7 @@ through the exact SOAP service and port recorded during tool discovery.
 ## Point it at your own database
 
 ```bash
-pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase; sqlite needs no extra
+pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase / db-informix; sqlite needs no extra
 ```
 
 ```yaml
@@ -151,7 +151,7 @@ adapters:
   - id: orders
     type: db
     config:
-      dialect: postgres             # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase
+      dialect: postgres             # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase | informix
       dsn_env: "ORDERS_DB_DSN"      # connection string, read from the environment
       allow_write_operations: false # insert_<table> / write: true queries stay hidden
       tables:
@@ -300,6 +300,32 @@ columns come from `sysindexes` and `index_col()`, because ASE only fills the
 legacy `syskeys` table through `sp_primarykey`. `discover --stored-procs`
 supports ASE procedures, while exposing configured `procedures:` for calls
 is Postgres, SQL Server and Oracle only. Table selects send their row cap as `SELECT TOP n`.
+
+`dialect: informix` connects to IBM Informix over ODBC via `pyodbc`
+(`pip install "legacy2mcp[db-informix]"`). The **IBM Informix ODBC driver**
+(part of IBM's Informix Client SDK) must be installed separately on the host.
+Set `dsn_env` to an ODBC connection string, for example
+`Driver={IBM INFORMIX ODBC DRIVER};Host=db.example;Service=9088;Server=ol_informix;Protocol=onsoctcp;Database=stores;UID=app;PWD=secret`,
+or to the name of a configured data source. legacy2mcp always adds
+`DELIMIDENT=y` to the connection (replacing any value already there), because
+Informix only treats `"name"` as a quoted identifier when DELIMIDENT is on, and
+every table and column name is double-quoted. That also means **string literals
+in a named query's SQL must use single quotes** (`WHERE status = 'open'`); with
+DELIMIDENT on, `"open"` refers to a column. The connection runs in autocommit
+mode, so databases created without transaction logging work too. A table's
+`schema` is its owner (`systables.owner`) and defaults to the connecting user
+(`USER`); pass `--db-schema informix` (or set `schema:`) for tables owned by
+`informix`. Only user tables are read (`tabid >= 100`, `tabtype = 'T'`).
+Column types are decoded from `syscolumns.coltype` into names such as `CHAR`,
+`INTEGER`, `DECIMAL`, `SERIAL` or `DATETIME` (opaque types like `LVARCHAR` and
+`BLOB` are named from `sysxtdtypes`); `SERIAL`, `SERIAL8` and `BIGSERIAL`
+columns count as having a default. Primary-key columns come from the `P`
+constraint in `sysconstraints` and its index's `part1`..`part16` in `sysindexes`.
+Table selects send their row cap as `SELECT FIRST n`. `discover --stored-procs`
+and `procedures:` aren't supported for Informix yet (SPL routines are planned as
+a follow-up). So far this dialect has only been tested offline, against fake
+connections: neither a real Informix server nor the Informix ODBC driver was
+involved yet.
 
 Each entry under `procedures:` becomes a `proc_<name>` tool for that stored procedure or
 function. Only the name is configured: its parameters, their `IN`/`OUT`/`INOUT` modes and
@@ -552,8 +578,8 @@ Every call opens its own connection and closes it when done. `legacy2mcp init
 [`examples/queue/config.template.yaml`](../examples/queue/config.template.yaml).
 
 An adapter-level `authorization` block works here as for every other adapter (see
-[Authorization](#authorization)); a queue's tools are `peek_<queue>` and `publish_<queue>`
-without the adapter prefix:
+[Authorization](#authorization)); a queue's tools are `peek_<queue>`, `publish_<queue>`
+and, on SQS, `depth_<queue>` without the adapter prefix:
 
 ```yaml
     authorization:
@@ -790,6 +816,78 @@ For `authorization`, its tools are `peek_<topic>` and `publish_<topic>` without
 the adapter prefix. See [security.md](security.md#queue-adapter-kafka) for what
 a peek and a publish do to a live cluster.
 
+## Point it at an Amazon SQS queue
+
+The same `queue` adapter reads and writes Amazon SQS through `boto3`, with
+`broker: sqs`. Each queue `name` carries its own allowlisted `url`, and the
+tools are `depth_<queue>`, `peek_<queue>` and `publish_<queue>`.
+
+```bash
+pip install "legacy2mcp[queue-sqs]"   # adds boto3
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: orders_sqs
+    type: queue
+    config:
+      broker: sqs
+      region: us-east-1               # optional; otherwise AWS_REGION / the AWS chain
+      # Optional explicit credentials; omit to use the standard AWS chain.
+      access_key_id_env: ORDERS_AWS_ACCESS_KEY_ID
+      secret_access_key_env: ORDERS_AWS_SECRET_ACCESS_KEY
+      # session_token_env: ORDERS_AWS_SESSION_TOKEN
+      allow_write_operations: false
+      timeout_seconds: 5
+      max_body_bytes: 65536
+      queues:                         # same queue fields as RabbitMQ, plus url
+        - name: order-events
+          url: https://sqs.us-east-1.amazonaws.com/123456789012/order-events
+          direction: both             # read -> depth + peek, write -> publish, both -> all
+          max_messages: 10            # SQS ReceiveMessage returns at most 10
+          peek: true                  # false: no peek tool for this queue
+          allow_redrive_peek: false   # true: allow peeking even with a redrive policy
+          fields:
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+```
+
+Each queue gets fixed tools; no tool takes a queue name or URL, and queue URLs
+are allowlisted individually (the adapter never calls `ListQueues`):
+
+- **`orders_sqs_depth_order_events`** (read-only, for `read` and `both` queues)
+  returns approximate counts from `GetQueueAttributes`: `visible`, `in_flight`
+  (not visible), `delayed`, and `"approximate": true`. No message is read or
+  removed.
+- **`orders_sqs_peek_order_events`** (read-only, for `read` and `both` queues)
+  calls `ReceiveMessage` with `VisibilityTimeout=0` and `MaxNumberOfMessages`
+  up to 10, and never calls `DeleteMessage`. Messages stay on the queue, but SQS
+  counts the receive toward the queue's redrive `maxReceiveCount`, so peeking a
+  queue with a redrive policy can move messages to its dead-letter queue. Such
+  queues refuse peeks unless `allow_redrive_peek: true`; messages received
+  before come back marked `redelivered`. Message attributes come back in
+  `headers`, a body over `max_body_bytes` is cut short and flagged
+  `"body_truncated": true`, and `max_messages` cannot exceed 10 for SQS.
+- **`orders_sqs_publish_order_events`** (a write, for `write` and `both` queues)
+  only exists with `allow_write_operations: true`. Its arguments are the
+  queue's `fields`, sent as one UTF-8 JSON message with `SendMessage`, and it
+  returns the SQS `MessageId`.
+
+Credentials come from the standard AWS chain (environment, profile,
+instance/task role) unless `access_key_id_env` / `secret_access_key_env` (and
+optionally `session_token_env`) name environment variables; values are read at
+call time and never logged or written to config. `region` can be set in config,
+otherwise the AWS chain / `AWS_REGION` decides. The queue `url` must be
+`https://` (or `http://` only for `localhost`) without embedded credentials,
+query or fragment. `legacy2mcp init --from-contract` still writes a RabbitMQ
+config, so an SQS config is written by hand from
+[`examples/sqs/config.template.yaml`](../examples/sqs/config.template.yaml).
+For `authorization`, its tools are `depth_<queue>`, `peek_<queue>` and
+`publish_<queue>` without the adapter prefix. See
+[security.md](security.md#queue-adapter-amazon-sqs) for what a peek and a
+publish do to a live queue.
+
 ## Point it at a Redis key space
 
 ```bash
@@ -847,6 +945,116 @@ string value, each hash value, and each list or set element is cut at
 `max_value_bytes` with `truncated: true` in the result. A hash read returns at
 most `max_items` fields (alphabetically first) and reports the total in
 `count`; `HGETALL` still pulls the whole hash server-side before that slice.
+
+## Point it at a MongoDB database
+
+```bash
+pip install "legacy2mcp[mongodb]"   # adds pymongo
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: shop
+    type: mongodb
+    config:
+      dsn_env: SHOP_MONGO_DSN       # mongodb(+srv)://user:pass@host/..., never in the YAML
+      database: shop
+      allow_write_operations: false
+      timeout_seconds: 15
+      collections:
+        - name: orders
+          description: Customer orders.
+          max_rows: 50
+          fields:                   # the only fields ever filtered on or returned
+            - { name: _id, type: objectid, filter: equality }
+            - { name: status, type: string, filter: equality }
+            - { name: total, type: number, filter: range }
+            - { name: created_at, type: datetime, filter: range }
+            - { name: customer_name, type: string }
+```
+
+Each collection gets one read-only tool, **`shop_find_orders`**. Its arguments are fixed by
+config: a field with `filter: equality` becomes one argument (`status`), a field with
+`filter: range` becomes two (`total_gte` / `total_lte`), plus an optional `limit` capped at
+`max_rows`. The model never sends a query document or an operator:
+
+```text
+shop_find_orders {"status": "pending", "created_at_gte": "2024-02-01T00:00:00Z", "limit": 2}
+-> {"documents": [{"status": "pending", "total": 99.5, "created_at": "2024-02-01T00:00:00",
+                   "customer_name": "Ada"}],
+    "count": 1, "truncated": false}
+```
+
+Only the listed fields come back (`_id` too only when it's listed). `ObjectId`, `Decimal128`
+and other BSON values are returned as strings, datetimes as ISO 8601 strings, and binary data
+as base64. `objectid` arguments take the 24-character hex form; `datetime` arguments take
+ISO 8601. `truncated` is true when more documents matched than the limit returned.
+
+This first release is read-only: there are no insert or update tools yet, and
+`allow_write_operations` has no effect beyond keeping the safe default explicit. A template
+lives at [`examples/mongodb/config.template.yaml`](../examples/mongodb/config.template.yaml);
+see [security.md](security.md#mongodb-adapter) for how queries are bounded.
+
+## Point it at MQTT telemetry
+
+```bash
+pip install "legacy2mcp[mqtt]"   # adds paho-mqtt
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: plant
+    type: mqtt
+    config:
+      url_env: PLANT_MQTT_URL      # mqtt(s)://user:pass@host:port, never in the YAML
+      allow_write_operations: false
+      wait_seconds: 2              # how long a read listens after subscribing
+      topics:
+        - name: boiler_temp
+          topic: plant/boiler/1/temperature   # direction defaults to read
+        - name: line_status
+          topic: plant/line/+/status
+          wildcard: true           # required for + or #; wildcard topics are read-only
+          max_messages: 20
+        - name: setpoint
+          topic: plant/boiler/1/setpoint
+          direction: write         # publish tool, only with allow_write_operations: true
+          qos: 1
+          fields:
+            - { name: celsius, type: number, required: true }
+```
+
+Each topic gets fixed tools; none of them takes a topic, so the model can only reach the
+topics listed here:
+
+- **`plant_latest_boiler_temp`** (read-only, for `read` and `both` topics) connects with a
+  clean session, subscribes to the topic, collects up to `max_messages` messages or waits
+  `wait_seconds`, and disconnects:
+
+  ```text
+  plant_latest_boiler_temp {}
+  -> {"messages": [{"topic": "plant/boiler/1/temperature", "payload": {"celsius": 71.5},
+                    "qos": 0, "retained": true}],
+      "count": 1, "timed_out": false}
+  ```
+
+  A retained value arrives right after subscribing, so the call usually returns at once.
+  Without one, only what is published during the wait is seen; an empty list with
+  `timed_out: true` means nothing arrived, and is not an error. A payload that is valid
+  JSON comes back parsed, anything else as text; one over `max_payload_bytes` is cut short
+  and flagged `"payload_truncated": true`.
+- **`plant_publish_setpoint`** (a write, for `write` and `both` topics) only exists with
+  `allow_write_operations: true`. Its arguments are the topic's `fields`, sent as one JSON
+  payload. With `qos: 1` it succeeds only after the broker's `PUBACK`; `retain: true` asks
+  the broker to keep the message as the topic's retained value.
+
+For `mqtts://`, `tls_ca_file_env` names an environment variable holding the path of a CA
+bundle to trust instead of the system's, and `tls_client_cert_env` / `tls_client_key_env`
+hold a client certificate and key for mutual TLS. A template lives at
+[`examples/mqtt/config.template.yaml`](../examples/mqtt/config.template.yaml); see
+[security.md](security.md#mqtt-adapter) for what a call does on the broker.
 
 ## Point it at a GraphQL API
 
@@ -1147,9 +1355,7 @@ to the network and, with `tls: true`, the endpoint's certificate. See
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `jms`, `graphql`, `sap_rfc`, `cassandra`, or `elasticsearch` |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ or IBM MQ), `graphql`, `sap_rfc`, `cassandra`, or `elasticsearch` |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `graphql`, `sap_rfc`, `cassandra`, `elasticsearch`, `edi`, or `hl7` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, or `hl7` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -1183,8 +1389,8 @@ to the network and, with `tls: true`, the endpoint's certificate. See
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.dialect` | — | `postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `teradata`, `firebird`, `sqlanywhere`, `openedge` (Progress OpenEdge), or `sybase` (SAP ASE) |
-| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `access`, an Access ODBC DSN or connection string; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `teradata`, a `teradatasql` JSON connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string; for `openedge`, an ODBC connection string; for `sybase`, an ODBC connection string for the SAP ASE ODBC driver or FreeTDS) |
+| `adapters[].config.dialect` | — | `postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `teradata`, `firebird`, `sqlanywhere`, `openedge` (Progress OpenEdge), `sybase` (SAP ASE), or `informix` (IBM Informix) |
+| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `access`, an Access ODBC DSN or connection string; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `teradata`, a `teradatasql` JSON connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string; for `openedge`, an ODBC connection string; for `sybase`, an ODBC connection string for the SAP ASE ODBC driver or FreeTDS; for `informix`, an ODBC connection string for the IBM Informix ODBC driver or a data-source name) |
 | `adapters[].config.allow_write_operations` | `false` | expose `insert_<table>` and `write: true` queries |
 | `adapters[].config.timeout_seconds` | `15` | connection timeout |
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |
@@ -1251,8 +1457,11 @@ to use `auth` and environment variables, independently of this media type.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.broker` | `rabbitmq` | `rabbitmq` (AMQP, through pika), `ibmmq` (MQI, through pymqi) or `kafka` (through confluent-kafka; each queue `name` is a topic). Each reads only its own connection keys below |
+| `adapters[].config.broker` | `rabbitmq` | `rabbitmq` (AMQP, through pika), `ibmmq` (MQI, through pymqi), `kafka` (through confluent-kafka; each queue `name` is a topic) or `sqs` (through boto3; each queue `name` carries its own allowlisted `url`). Each reads only its own connection keys below |
 | `adapters[].config.url_env` | — | RabbitMQ and Kafka, required: env var holding the broker URL (`amqp(s)://user:pass@host/vhost`) or the Kafka bootstrap servers (`host:9092[,host2:9092]`) |
+| `adapters[].config.region` | unset | SQS only: region; when unset, `AWS_REGION` / the AWS chain decides |
+| `adapters[].config.access_key_id_env` / `.secret_access_key_env` | unset | SQS only: env vars for explicit credentials; must be set together. Omit to use the standard AWS chain |
+| `adapters[].config.session_token_env` | unset | SQS only: env var for a session token, with the key pair |
 | `adapters[].config.queue_manager` | — | IBM MQ only, required: the queue manager to connect to |
 | `adapters[].config.channel` | — | IBM MQ only, required: the server-connection channel |
 | `adapters[].config.host` | — | IBM MQ only, required: the listener host; `host` + `port` is the MQI connection name `host(port)` |
@@ -1262,13 +1471,15 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.ssl_key_repository_env` | unset | IBM MQ only: env var naming the client key repository directory |
 | `adapters[].config.security_protocol` | `PLAINTEXT` | Kafka only: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT` or `SASL_SSL` |
 | `adapters[].config.sasl_mechanism` | unset | Kafka only, required with `SASL_*`: `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` |
-| `adapters[].config.allow_write_operations` | `false` | expose the publish (RabbitMQ, Kafka) or put (IBM MQ) tools |
-| `adapters[].config.timeout_seconds` | `5` | connect/socket timeout, the longest a peek or browse runs, and how long a Kafka publish waits for its acknowledgement |
+| `adapters[].config.allow_write_operations` | `false` | expose the publish (RabbitMQ, Kafka, SQS) or put (IBM MQ) tools |
+| `adapters[].config.timeout_seconds` | `5` | connect/socket timeout, the longest a peek or browse runs, how long a Kafka publish waits for its acknowledgement, and the SQS client connect/read timeout |
 | `adapters[].config.max_body_bytes` | `65536` | largest body a write sends; longer read bodies are cut short |
 | `adapters[].config.queues[].name` / `.description` | — | one allowlisted queue (on Kafka, a topic) |
-| `adapters[].config.queues[].direction` | `both` | `read` (peek/browse tool), `write` (publish/put tool), or `both` |
-| `adapters[].config.queues[].max_messages` | `10` | most messages one peek or browse returns |
-| `adapters[].config.queues[].peek` | `true` | `false` drops this queue's read tool (on RabbitMQ a peek requeues, which sets `redelivered` and counts toward a quorum queue's `delivery-limit`; an IBM MQ browse and a Kafka peek change nothing) |
+| `adapters[].config.queues[].url` | — | SQS only, required: the queue URL (`https://`; `http://` only for localhost; no credentials). No `ListQueues` |
+| `adapters[].config.queues[].direction` | `both` | `read` (depth/peek/browse tools), `write` (publish/put tool), or `both` |
+| `adapters[].config.queues[].max_messages` | `10` | most messages one peek or browse returns; at most 10 for SQS |
+| `adapters[].config.queues[].peek` | `true` | `false` drops this queue's read tool (on RabbitMQ a peek requeues, which sets `redelivered` and counts toward a quorum queue's `delivery-limit`; an IBM MQ browse and a Kafka peek change nothing; SQS counts the receive toward `maxReceiveCount`) |
+| `adapters[].config.queues[].allow_redrive_peek` | `false` | SQS only: allow peeking a queue with a redrive policy, which can move messages to its dead-letter queue |
 | `adapters[].config.queues[].fields[].name` / `.type` / `.required` / `.description` | — / `string` / `false` | the publish tool's arguments; `type` is `string`, `integer`, `number`, `boolean`, `object`, or `array` |
 
 **JMS adapter config:**
@@ -1285,6 +1496,26 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.destinations[].max_messages` | `10` | most messages one browse returns |
 | `adapters[].config.destinations[].browse` | `true` | `false` drops this destination's browse tool (browsing requeues unacknowledged messages) |
 | `adapters[].config.destinations[].fields[].name` / `.type` / `.required` / `.description` | — / `string` / `false` | the send tool's arguments; `type` is `string`, `integer`, `number`, `boolean`, `object`, or `array` |
+
+**MQTT adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.url_env` | — | env var holding the `mqtt://` or `mqtts://` URL (default ports 1883 / 8883) |
+| `adapters[].config.tls_ca_file_env` | unset | `mqtts` only: env var holding the path of a CA bundle; unset trusts the system CAs |
+| `adapters[].config.tls_client_cert_env` / `.tls_client_key_env` | unset | `mqtts` only: env vars holding a client certificate and key path for mutual TLS; set both or neither |
+| `adapters[].config.allow_write_operations` | `false` | expose the publish tools |
+| `adapters[].config.timeout_seconds` | `5` | connecting, and waiting for `SUBACK` and a QoS 1 `PUBACK` |
+| `adapters[].config.wait_seconds` | `2` | how long a latest call listens after subscribing (at most 60) |
+| `adapters[].config.max_payload_bytes` | `65536` | largest payload a publish sends; longer received payloads are cut short |
+| `adapters[].config.topics[].name` / `.description` | — | one allowlisted topic; `name` (letters, digits, `_`, `-`) is the tool-name suffix |
+| `adapters[].config.topics[].topic` | — | the MQTT topic; `+` or `#` needs `wildcard: true` |
+| `adapters[].config.topics[].direction` | `read` | `read` (latest tool), `write` (publish tool), or `both` |
+| `adapters[].config.topics[].wildcard` | `false` | must be `true` for a topic with `+` or `#`; such a topic can only be read |
+| `adapters[].config.topics[].qos` | `0` | `0` or `1`, for the subscription and for publishing |
+| `adapters[].config.topics[].max_messages` | `1` | most messages one latest call returns (at most 100) |
+| `adapters[].config.topics[].retain` | `false` | publish as the topic's retained value |
+| `adapters[].config.topics[].fields[].name` / `.type` / `.required` / `.description` | — / `string` / `false` | the publish tool's arguments; `type` is `string`, `integer`, `number`, `boolean`, `object`, or `array` |
 
 **GraphQL adapter config:**
 
@@ -1313,6 +1544,21 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.functions[].name` | — | one explicitly allowlisted RFC-enabled function module or BAPI |
 | `adapters[].config.functions[].description` | empty | tool description shown to MCP clients |
 | `adapters[].config.functions[].write` | required | explicit safety classification; `true` entries are hidden in this read-only release |
+
+**MongoDB adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.dsn_env` | — | env var holding the connection string (`mongodb(+srv)://user:pass@host/...`) |
+| `adapters[].config.database` | — | database the allowlisted collections live in |
+| `adapters[].config.allow_write_operations` | `false` | reserved; no write tools exist yet |
+| `adapters[].config.timeout_seconds` | `15` | connect/server-selection timeout and each query's `max_time_ms` |
+| `adapters[].config.collections[].name` / `.description` | — | one allowlisted collection (no `$`, no `system.*`) |
+| `adapters[].config.collections[].max_rows` | `50` | most documents one find returns (1–1000) |
+| `adapters[].config.collections[].fields[].name` | — | a top-level field to project; letters, digits and `_` only |
+| `adapters[].config.collections[].fields[].type` | `string` | `string`, `integer`, `number`, `boolean`, `objectid`, or `datetime` |
+| `adapters[].config.collections[].fields[].filter` | `none` | `none`, `equality` (one argument), or `range` (`<name>_gte` / `<name>_lte`; `integer`, `number` and `datetime` only) |
+| `adapters[].config.collections[].fields[].description` | empty | shown on the filter arguments |
 
 **EDI adapter config:**
 

@@ -217,6 +217,227 @@ def test_fastapi_include_router_prefix(tmp_path):
     assert paths == ["GET /api/users", "GET /health", "GET /v1/invoices/{invoice_id}", "GET /v2/ping"]
 
 
+def test_nestjs_global_prefix_applies_across_files(tmp_path):
+    _write(tmp_path, {
+        "src/main.ts": """
+            import { NestFactory } from "@nestjs/core";
+            import { AppModule } from "./app.module";
+
+            async function bootstrap() {
+                const app = await NestFactory.create(AppModule);
+                app.setGlobalPrefix("api");
+            }
+        """,
+        "src/app.module.ts": """
+            export class AppModule {}
+        """,
+        "src/orders.controller.ts": """
+            import { Controller, Get } from "@nestjs/common";
+
+            @Controller("orders")
+            export class OrdersController {
+                @Get()
+                findAll() {
+                    return [];
+                }
+            }
+        """,
+    })
+
+    paths = sorted(
+        ep.name for ep in run_analysis(tmp_path).entry_points
+    )
+
+    assert paths == ["GET /api/orders"]
+
+def test_nestjs_global_prefix_applies_unconditionally(tmp_path):
+    _write(tmp_path, {
+        "src/main.ts": """
+            import { NestFactory } from "@nestjs/core";
+
+            async function bootstrap() {
+                const app = await NestFactory.create(AppModule);
+                app.setGlobalPrefix("api");
+            }
+        """,
+        "src/orders.controller.ts": """
+            import { Controller, Get } from "@nestjs/common";
+
+            @Controller("api/orders")
+            export class OrdersController {
+                @Get()
+                findAll() {
+                    return [];
+                }
+            }
+        """,
+    })
+
+    paths = sorted(
+        ep.name for ep in run_analysis(tmp_path).entry_points
+    )
+
+    assert paths == ["GET /api/api/orders"]
+
+
+def test_nestjs_global_prefix_applies_to_root_route(tmp_path):
+    _write(tmp_path, {
+        "src/main.ts": """
+            import { NestFactory } from "@nestjs/core";
+
+            async function bootstrap() {
+                const app = await NestFactory.create(AppModule);
+                app.setGlobalPrefix("api");
+            }
+        """,
+        "src/health.controller.ts": """
+            import { Controller, Get } from "@nestjs/common";
+
+            @Controller()
+            export class HealthController {
+                @Get()
+                health() {
+                    return { status: "ok" };
+                }
+            }
+        """,
+    })
+
+    paths = sorted(
+        ep.name for ep in run_analysis(tmp_path).entry_points
+    )
+
+    assert paths == ["GET /api"]
+
+def test_nestjs_global_prefix_respects_exclusions(tmp_path):
+    _write(tmp_path, {
+        "src/main.ts": """
+            import { NestFactory } from "@nestjs/core";
+            import { RequestMethod } from "@nestjs/common";
+
+            async function bootstrap() {
+                const app = await NestFactory.create(AppModule);
+
+                app.setGlobalPrefix("api", {
+                    exclude: [
+                        "health",
+                        { path: "metrics", method: RequestMethod.GET },
+                    ],
+                });
+            }
+        """,
+        "src/app.module.ts": """
+            export class AppModule {}
+        """,
+        "src/status.controller.ts": """
+            import { Controller, Get, Post } from "@nestjs/common";
+
+            @Controller()
+            export class StatusController {
+                @Get("health")
+                health() {
+                    return { status: "ok" };
+                }
+
+                @Get("metrics")
+                getMetrics() {
+                    return {};
+                }
+
+                @Post("metrics")
+                postMetrics() {
+                    return {};
+                }
+
+                @Get("orders")
+                getOrders() {
+                    return [];
+                }
+            }
+        """,
+    })
+
+    paths = sorted(
+        ep.name for ep in run_analysis(tmp_path).entry_points
+    )
+
+    assert paths == [
+        "GET /api/orders",
+        "GET /health",
+        "GET /metrics",
+        "POST /api/metrics",
+    ]
+
+def test_nestjs_global_prefix_skips_dynamic_exclusions(tmp_path):
+    _write(tmp_path, {
+        "src/main.ts": """
+            import { NestFactory } from "@nestjs/core";
+
+            async function bootstrap() {
+                const app = await NestFactory.create(AppModule);
+
+                app.setGlobalPrefix("api", {
+                    exclude: [process.env.HEALTH_PATH],
+                });
+            }
+        """,
+        "src/app.module.ts": """
+            export class AppModule {}
+        """,
+        "src/orders.controller.ts": """
+            import { Controller, Get } from "@nestjs/common";
+
+            @Controller("orders")
+            export class OrdersController {
+                @Get()
+                findAll() {
+                    return [];
+                }
+            }
+        """,
+    })
+
+    paths = sorted(
+        ep.name for ep in run_analysis(tmp_path).entry_points
+    )
+
+    assert paths == ["GET /orders"]
+
+def test_nestjs_global_prefix_skips_conflicting_configurations(tmp_path):
+    _write(tmp_path, {
+        "src/main.ts": """
+            import { NestFactory } from "@nestjs/core";
+
+            async function bootstrap() {
+                const app = await NestFactory.create(AppModule);
+                app.setGlobalPrefix("api");
+
+                const adminApp = await NestFactory.create(AdminModule);
+                adminApp.setGlobalPrefix("admin");
+            }
+        """,
+        "src/app.module.ts": """
+            export class AppModule {}
+        """,
+        "src/orders.controller.ts": """
+            import { Controller, Get } from "@nestjs/common";
+
+            @Controller("orders")
+            export class OrdersController {
+                @Get()
+                findAll() {
+                    return [];
+                }
+            }
+        """,
+    })
+
+    paths = sorted(
+        ep.name for ep in run_analysis(tmp_path).entry_points
+    )
+
+    assert paths == ["GET /orders"]
+
 def test_fastapi_nested_include_router_prefix(tmp_path):
     _write(tmp_path, {
         "users.py": """
@@ -340,3 +561,47 @@ def test_argparse_params_survive_handler_resolution(tmp_path):
     (tmp_path / "commands.py").write_text("def export(args): ...\n")
     (ep,) = run_analysis(tmp_path).entry_points
     assert (ep.handler, [p.name for p in ep.params]) == ("commands.py::export", ["path"])
+
+
+def _nest_project(tmp_path, exclude: str):
+    _write(tmp_path, {
+        "src/main.ts": f"""
+            import {{ NestFactory }} from "@nestjs/core";
+            import {{ RequestMethod }} from "@nestjs/common";
+
+            async function bootstrap() {{
+                const app = await NestFactory.create(AppModule);
+                app.setGlobalPrefix("api", {{ exclude: [{exclude}] }});
+            }}
+        """,
+        "src/app.module.ts": "export class AppModule {}\n",
+        "src/users.controller.ts": """
+            import { Controller, Get } from "@nestjs/common";
+
+            @Controller("users")
+            export class UsersController {
+                @Get(":id")
+                getUser() {
+                    return {};
+                }
+
+                @Get()
+                listUsers() {
+                    return [];
+                }
+            }
+        """,
+    })
+    return sorted(ep.name for ep in run_analysis(tmp_path).entry_points)
+
+
+def test_nestjs_global_prefix_exclusion_matches_a_route_param(tmp_path):
+    # NestJS writes the excluded route as `users/:id`; the entry point is `/users/{id}`.
+    paths = _nest_project(tmp_path, '{ path: "users/:id", method: RequestMethod.GET }')
+    assert paths == ["GET /api/users", "GET /users/{id}"]
+
+
+def test_nestjs_global_prefix_with_a_wildcard_exclusion_is_left_unapplied(tmp_path):
+    # Wildcard and regex excludes aren't matched, so no route is prefixed rather than guessed.
+    paths = _nest_project(tmp_path, '"users/(.*)"')
+    assert paths == ["GET /users", "GET /users/{id}"]

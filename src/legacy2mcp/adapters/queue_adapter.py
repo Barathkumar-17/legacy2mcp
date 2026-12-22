@@ -1,10 +1,10 @@
 """
-Queue adapter (RabbitMQ, IBM MQ through pymqi, and Kafka through
-confluent-kafka).
+Queue adapter (RabbitMQ, IBM MQ through pymqi, Kafka through
+confluent-kafka, and Amazon SQS through boto3).
 
-Exposes up to two tools per queue listed in config, and nothing else -- no
-tool takes a queue name as an argument, so the LLM can't reach a queue
-that isn't in config:
+Exposes tools per queue listed in config, and nothing else -- no tool takes
+a queue name as an argument, so the LLM can't reach a queue that isn't in
+config:
 
   * `peek_<queue>` (`browse_<queue>` on IBM MQ; queues with direction `read`
     or `both`): read-only. It
@@ -19,6 +19,12 @@ that isn't in config:
     On Kafka, where each queue `name` is a topic, peek reads the newest
     messages with a throwaway consumer that is assigned partitions directly
     and never commits, so no consumer group's position moves.
+    On SQS, peek calls `ReceiveMessage` with `VisibilityTimeout=0` and never
+    `DeleteMessage`; SQS still counts the receive toward a redrive policy's
+    `maxReceiveCount`, so queues with a redrive policy refuse peeks unless
+    `allow_redrive_peek: true`. A `depth_<queue>` tool (SQS only) reads
+    approximate visible, in-flight and delayed counts from
+    `GetQueueAttributes`.
   * `publish_<queue>` (`put_<queue>` on IBM MQ; direction `write` or `both`):
     a write, so it only
     exists when `allow_write_operations: true`. The body is the tool's
@@ -31,8 +37,9 @@ background consumers and nothing outlives the call. Consuming for real
 
 The broker client sits behind the small `QueueBroker` protocol so tests can
 inject an in-memory fake, the same way `DbAdapter` takes a dialect. `pika`
-is only imported inside `RabbitMqBroker`, `pymqi` inside `IbmMqBroker`, and
-`confluent_kafka` inside `KafkaBroker`, when a call is made.
+is only imported inside `RabbitMqBroker`, `pymqi` inside `IbmMqBroker`,
+`confluent_kafka` inside `KafkaBroker`, and `boto3` inside `SqsBroker`,
+when a call is made.
 """
 
 from __future__ import annotations
@@ -45,7 +52,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
 from legacy2mcp.config import QueueAdapterSettings, QueueSettings, queue_tool_suffix
@@ -117,6 +124,18 @@ _BROKER_WORDING = {
         ),
         write_description="Publish one JSON message to topic '{queue}' (adapter: {adapter_id}).",
     ),
+    "sqs": BrokerWording(
+        read_verb="peek",
+        write_verb="publish",
+        read_description=(
+            "Look at up to {max_messages} message(s) waiting on queue '{queue}' (adapter: "
+            "{adapter_id}) without deleting them. SQS counts each receive toward the queue's "
+            "redrive maxReceiveCount, so peeking a queue with a redrive policy can move "
+            "messages to its dead-letter queue; messages already received come back marked "
+            "redelivered."
+        ),
+        write_description="Publish one JSON message to queue '{queue}' (adapter: {adapter_id}).",
+    ),
 }
 
 
@@ -141,6 +160,13 @@ class QueueBroker(Protocol):
         """Return up to `max_messages` messages from `queue`, leaving all of them on it."""
 
     def close(self) -> None: ...
+
+
+class QueueDepthBroker(QueueBroker, Protocol):
+    supports_depth: bool
+
+    def depth(self, queue: str) -> dict[str, Any]:
+        """Return approximate message counts for `queue`."""
 
 
 class RabbitMqBroker:
@@ -840,6 +866,209 @@ def _close_consumer_quietly(consumer: Any) -> None:
         logger.debug("Closing the Kafka consumer failed: %s", _kafka_error(exc))
 
 
+
+def _int_attr(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _sqs_message_headers(attributes: Any) -> dict[str, str]:
+    if not isinstance(attributes, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key, value in attributes.items():
+        if not isinstance(value, dict):
+            continue
+        raw = value.get("StringValue")
+        if raw is None:
+            raw = value.get("BinaryValue")
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", errors="replace")
+        out[str(key)] = "" if raw is None else str(raw)
+    return out
+
+
+_SQS_MISSING_QUEUE_CODES = frozenset(
+    {"AWS.SimpleQueueService.NonExistentQueue", "QueueDoesNotExist"}
+)
+
+
+class SqsBroker:
+    """Amazon SQS through boto3, one client per call.
+
+    Queue URLs come only from config (`queues[].url`); `ListQueues` is never
+    called and no tool takes a queue name or URL. Credentials come from the
+    standard AWS chain unless `access_key_id_env` / `secret_access_key_env`
+    (and optionally `session_token_env`) name environment variables, read at
+    call time so `inspect` and tool listing work without them. `boto3` is
+    imported only when a call is made (`pip install "legacy2mcp[queue-sqs]"`).
+    """
+
+    supports_depth = True
+
+    def __init__(self, settings: QueueAdapterSettings):
+        self.settings = settings
+        self._queues: dict[str, QueueSettings] = {q.name: q for q in settings.queues}
+
+    def _queue(self, queue: str) -> QueueSettings:
+        entry = self._queues.get(queue)
+        if entry is None or not entry.url:
+            raise AdapterError(f"Queue '{queue}' is not configured on this adapter.")
+        return entry
+
+    def _boto3(self) -> Any:
+        try:
+            import boto3
+        except ImportError as exc:
+            raise AdapterError(
+                "The SQS queue adapter needs boto3: pip install 'legacy2mcp[queue-sqs]'"
+            ) from exc
+        return boto3
+
+    def _make_client(self) -> Any:
+        boto3 = self._boto3()
+        try:
+            from botocore.config import Config
+        except ImportError as exc:
+            raise AdapterError(
+                "The SQS queue adapter needs boto3: pip install 'legacy2mcp[queue-sqs]'"
+            ) from exc
+        try:
+            access_key, secret_key, session_token = self.settings.resolve_sqs_credentials()
+        except ValueError as exc:
+            raise AdapterError(str(exc)) from exc
+        kwargs: dict[str, Any] = {}
+        if self.settings.region:
+            kwargs["region_name"] = self.settings.region
+        if access_key is not None and secret_key is not None:
+            kwargs["aws_access_key_id"] = access_key
+            kwargs["aws_secret_access_key"] = secret_key
+        if session_token is not None:
+            kwargs["aws_session_token"] = session_token
+        timeout = self.settings.timeout_seconds
+        config = Config(
+            connect_timeout=timeout,
+            read_timeout=timeout,
+            retries={"max_attempts": 1},
+        )
+        try:
+            return boto3.client("sqs", config=config, **kwargs)
+        except Exception as exc:
+            # Name the failure, never a credential value.
+            raise AdapterError(
+                f"Could not create the SQS client: {type(exc).__name__}. Set region (or "
+                "AWS_REGION) and credentials via the AWS chain or the configured env vars."
+            ) from exc
+
+    def _call(self, queue: str, operation: str, func: Any) -> Any:
+        try:
+            from botocore.exceptions import BotoCoreError, ClientError
+        except ImportError as exc:
+            raise AdapterError(
+                "The SQS queue adapter needs boto3: pip install 'legacy2mcp[queue-sqs]'"
+            ) from exc
+        try:
+            return func()
+        except ClientError as exc:
+            error = exc.response.get("Error", {}) if isinstance(exc.response, dict) else {}
+            code = str(error.get("Code", "ClientError"))
+            if code in _SQS_MISSING_QUEUE_CODES:
+                raise AdapterError(f"Queue '{queue}' does not exist.") from exc
+            detail = str(error.get("Message", "")).strip()
+            message = f"SQS {operation} for queue '{queue}' failed: {code}"
+            if detail:
+                message += f" ({detail[:200]})"
+            raise AdapterError(message) from exc
+        except BotoCoreError as exc:
+            raise AdapterError(
+                f"SQS {operation} for queue '{queue}' failed: {type(exc).__name__}"
+            ) from exc
+
+    def depth(self, queue: str) -> dict[str, Any]:
+        entry = self._queue(queue)
+        client = self._make_client()
+        response = self._call(
+            queue,
+            "depth",
+            lambda: client.get_queue_attributes(
+                QueueUrl=entry.url,
+                AttributeNames=[
+                    "ApproximateNumberOfMessages",
+                    "ApproximateNumberOfMessagesNotVisible",
+                    "ApproximateNumberOfMessagesDelayed",
+                ],
+            ),
+        )
+        attributes = response.get("Attributes") or {}
+        return {
+            "visible": _int_attr(attributes.get("ApproximateNumberOfMessages")),
+            "in_flight": _int_attr(attributes.get("ApproximateNumberOfMessagesNotVisible")),
+            "delayed": _int_attr(attributes.get("ApproximateNumberOfMessagesDelayed")),
+            "approximate": True,
+        }
+
+    def publish(self, queue: str, body: bytes, headers: dict[str, str]) -> str | None:
+        entry = self._queue(queue)
+        try:
+            message_body = body.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise AdapterError(f"Message for queue '{queue}' is not valid UTF-8.") from exc
+        client = self._make_client()
+        response = self._call(
+            queue,
+            "publish",
+            lambda: client.send_message(QueueUrl=entry.url, MessageBody=message_body),
+        )
+        return response.get("MessageId")
+
+    def peek(self, queue: str, max_messages: int, timeout_s: float) -> list[QueueMessage]:
+        entry = self._queue(queue)
+        limit = min(max_messages, 10)
+        client = self._make_client()
+        if not entry.allow_redrive_peek:
+            response = self._call(
+                queue,
+                "peek",
+                lambda: client.get_queue_attributes(
+                    QueueUrl=entry.url, AttributeNames=["RedrivePolicy"]
+                ),
+            )
+            if (response.get("Attributes") or {}).get("RedrivePolicy"):
+                raise AdapterError(
+                    f"Queue '{queue}' has a redrive policy; SQS counts a peek toward "
+                    "maxReceiveCount and can move messages to its dead-letter queue. "
+                    "Set allow_redrive_peek: true on this queue to allow peeking it."
+                )
+        response = self._call(
+            queue,
+            "peek",
+            lambda: client.receive_message(
+                QueueUrl=entry.url,
+                MaxNumberOfMessages=limit,
+                VisibilityTimeout=0,
+                MessageSystemAttributeNames=["ApproximateReceiveCount"],
+                MessageAttributeNames=["All"],
+            ),
+        )
+        messages: list[QueueMessage] = []
+        for raw in response.get("Messages") or []:
+            attributes = raw.get("Attributes") or {}
+            receive_count = _int_attr(attributes.get("ApproximateReceiveCount")) or 1
+            messages.append(
+                QueueMessage(
+                    body=str(raw.get("Body", "")).encode("utf-8"),
+                    headers=_sqs_message_headers(raw.get("MessageAttributes")),
+                    redelivered=receive_count > 1,
+                )
+            )
+        return messages[:limit]
+
+    def close(self) -> None:
+        return None  # nothing is held between calls
+
+
 def build_broker(settings: QueueAdapterSettings) -> QueueBroker:
     if settings.broker == "rabbitmq":
         return RabbitMqBroker(settings)
@@ -847,6 +1076,8 @@ def build_broker(settings: QueueAdapterSettings) -> QueueBroker:
         return IbmMqBroker(settings)
     if settings.broker == "kafka":
         return KafkaBroker(settings)
+    if settings.broker == "sqs":
+        return SqsBroker(settings)
     raise ValueError(f"Unsupported queue broker: '{settings.broker}'")
 
 
@@ -860,17 +1091,24 @@ class QueueAdapter(BaseAdapter):
         self.settings = settings
         self.wording = _BROKER_WORDING[settings.broker]
         self.broker = broker or build_broker(settings)
-        # tool name -> ("peek" | "publish", queue settings)
+        # tool name -> ("depth" | "peek" | "publish", queue settings)
         self._tool_index: dict[str, tuple[str, QueueSettings]] = {}
 
     def _tool_name(self, action: str, queue: QueueSettings) -> str:
-        verb = self.wording.read_verb if action == "peek" else self.wording.write_verb
+        if action == "depth":
+            verb = "depth"
+        elif action == "peek":
+            verb = self.wording.read_verb
+        else:
+            verb = self.wording.write_verb
         return f"{self.adapter_id}_{verb}_{queue_tool_suffix(queue.name)}"
 
     def discover_tools(self) -> list[ToolDefinition]:
         tools: list[ToolDefinition] = []
         for queue in self.settings.queues:
             if queue.direction in ("read", "both"):
+                if getattr(self.broker, "supports_depth", False):
+                    tools.append(self._depth_tool(queue))
                 if queue.peek:
                     tools.append(self._peek_tool(queue))
                 else:
@@ -901,6 +1139,33 @@ class QueueAdapter(BaseAdapter):
             "write": write,
             "side_effect": "write" if write else "read",
         }
+
+    def _depth_tool(self, queue: QueueSettings) -> ToolDefinition:
+        name = self._tool_name("depth", queue)
+        self._tool_index[name] = ("depth", queue)
+        return ToolDefinition(
+            name=name,
+            description=(
+                f"Approximate message counts for queue '{queue.name}' (adapter: "
+                f"{self.adapter_id}): visible, in-flight and delayed. No messages are read "
+                f"or removed. {queue.description}"
+            ).strip(),
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            output_schema={
+                "type": "object",
+                "properties": {
+                    "visible": {"type": "integer"},
+                    "in_flight": {"type": "integer"},
+                    "delayed": {"type": "integer"},
+                    "approximate": {"type": "boolean"},
+                },
+            },
+            metadata=self._metadata(queue, "depth", write=False),
+        )
 
     def _peek_tool(self, queue: QueueSettings) -> ToolDefinition:
         name = self._tool_name("peek", queue)
@@ -970,6 +1235,8 @@ class QueueAdapter(BaseAdapter):
             raise AdapterError(f"Unknown tool '{tool_name}' for adapter '{self.adapter_id}'.")
         kind, queue = self._tool_index[tool_name]
         try:
+            if kind == "depth":
+                return await asyncio.to_thread(self._depth, queue)
             if kind == "peek":
                 return await asyncio.to_thread(self._peek, queue, arguments)
             return await asyncio.to_thread(self._publish, queue, arguments)
@@ -977,6 +1244,9 @@ class QueueAdapter(BaseAdapter):
             raise
         except Exception as exc:
             raise AdapterError(f"Queue error on tool '{tool_name}': {exc!r}") from exc
+
+    def _depth(self, queue: QueueSettings) -> dict[str, Any]:
+        return cast(QueueDepthBroker, self.broker).depth(queue.name)
 
     def _publish(self, queue: QueueSettings, arguments: dict[str, Any]) -> dict[str, Any]:
         body = json.dumps(arguments, separators=(",", ":")).encode("utf-8")

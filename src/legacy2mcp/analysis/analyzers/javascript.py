@@ -9,6 +9,9 @@ HTTP, email, payment, queue, file, auth), and entry points:
 
 - Express: `app.get(...)`, `router.post(...)`, `router.route("/x").get(...)`,
   with `app.use("/prefix", router)` recorded as a mount.
+- Fastify: `fastify.get(...)` on an instance made by `fastify()` / `Fastify()`,
+  `fastify.route({ method, url, handler })`, with
+  `fastify.register(plugin, { prefix })` recorded as a mount.
 - Next.js API routes: `pages/api/**` default-export handlers and
   `app/**/route.(js|ts)` exported `GET`/`POST`/... functions.
 - Next.js server actions: one `POST` entry point per exported async function
@@ -27,7 +30,11 @@ from __future__ import annotations
 import posixpath
 import re
 
-from legacy2mcp.analysis.analyzers.base import FileResult, Mount
+from legacy2mcp.analysis.analyzers.base import (
+    FileResult,
+    Mount,
+    NestJSGlobalPrefix,
+)
 from legacy2mcp.analysis.analyzers.common import sql_effect
 from legacy2mcp.analysis.model import Class, EntryPoint, Function, MethodBranch, Module, Param, SideEffect
 from legacy2mcp.analysis.walk import SourceFile
@@ -624,6 +631,12 @@ def use_server_directive(root) -> bool:
     return False
 
 
+# A NestJS exclude path with a wildcard or regex group (`users/(.*)`, `*`):
+# matching those is not attempted, so the global prefix is left unapplied
+# rather than guessed.
+_NEST_EXCLUDE_PATTERN = re.compile(r"[*()?+]")
+
+
 class JavaScriptAnalyzer:
     languages = ("javascript", "typescript")
 
@@ -656,18 +669,22 @@ class JavaScriptAnalyzer:
 
         imports = _Imports(rel)
         apps: set[str] = set()  # identifiers holding an express app/router
+        fastify_apps: set[str] = set()  # identifiers holding a fastify instance
         self._collect_imports(root, imports)
         module.imports = dict(sorted(imports.map.items()))
+        result.nestjs_global_prefixes.extend(
+            self._nestjs_global_prefixes(root, imports)
+        )
         # Variables bound to a constructed client (`const stripe = new Stripe(key)`,
         # `const mailer = nodemailer.createTransport()`) resolve like their source
         # for side-effect classification, but aren't imports.
-        self._collect_bindings(root, imports, apps)
+        self._collect_bindings(root, imports, apps, fastify_apps)
         result.frameworks |= self._frameworks(imports)
 
         # Pass 1: entry points declared by calls (express routes, cron, workers...).
         handlers: dict[tuple[int, int], str] = {}  # inline handler fn node -> synthetic qualname
         inline_nodes: dict[tuple[int, int], object] = {}
-        eps, mounts = self._call_entry_points(root, rel, imports, apps, handlers, inline_nodes)
+        eps, mounts = self._call_entry_points(root, rel, imports, apps, fastify_apps, handlers, inline_nodes)
         eps.extend(self._nestjs_entry_points(root, rel, imports))
         result.mounts.extend(mounts)
 
@@ -692,8 +709,10 @@ class JavaScriptAnalyzer:
         result.entry_points.extend(self._server_action_entry_points(root, rel, module))
         if any(e.framework == "nextjs" for e in result.entry_points):
             result.frameworks.add("nextjs")
-        if any(e.framework == "express" for e in result.entry_points) or mounts:
+        if any(e.framework == "express" for e in result.entry_points) or any(m.framework == "express" for m in mounts):
             result.frameworks.add("express")
+        if any(e.framework == "fastify" for e in result.entry_points):
+            result.frameworks.add("fastify")
         return result
 
     # -- bindings -----------------------------------------------------------
@@ -715,7 +734,7 @@ class JavaScriptAnalyzer:
                 if pattern is not None and value is not None and value.type == "call_expression":
                     imports.add_require(pattern, value)
 
-    def _collect_bindings(self, root, imports: _Imports, apps: set[str]) -> None:
+    def _collect_bindings(self, root, imports: _Imports, apps: set[str], fastify_apps: set[str]) -> None:
         for n in self._walk(root):
             if n.type == "variable_declarator":
                 pattern, value = n.child_by_field_name("name"), n.child_by_field_name("value")
@@ -723,13 +742,13 @@ class JavaScriptAnalyzer:
                     continue
                 if value.type == "await_expression" and value.named_children:
                     value = value.named_children[0]
-                self._binding(_text(pattern), value, imports, apps)
+                self._binding(_text(pattern), value, imports, apps, fastify_apps)
             elif n.type == "assignment_expression":
                 left, right = n.child_by_field_name("left"), n.child_by_field_name("right")
                 if left is not None and right is not None and left.type == "identifier" and _text(left) not in imports.map:
-                    self._binding(_text(left), right, imports, apps)
+                    self._binding(_text(left), right, imports, apps, fastify_apps)
 
-    def _binding(self, name: str, value, imports: _Imports, apps: set[str]) -> None:
+    def _binding(self, name: str, value, imports: _Imports, apps: set[str], fastify_apps: set[str]) -> None:
         if value.type == "call_expression":
             callee = imports.qualify(_dotted(value.child_by_field_name("function")) or "")
             if callee in {"express", "express.Router", "express.express", "express.default"} or callee.endswith("express.Router") \
@@ -737,6 +756,14 @@ class JavaScriptAnalyzer:
                 apps.add(name)
             elif callee.startswith("express") and callee.split(".")[-1] == "Router":
                 apps.add(name)
+            elif callee in {"fastify", "fastify.default", "Fastify"}:
+                fastify_apps.add(name)
+            elif (inner := value.child_by_field_name("function")) is not None and inner.type == "call_expression" \
+                    and _text(inner.child_by_field_name("function")) == "require":
+                # `const app = require("fastify")()`: the instance is made in one step.
+                required = _args(inner)
+                if required and _string_value(required[0]) == "fastify":
+                    fastify_apps.add(name)
             elif imports.is_imported(_dotted(value.child_by_field_name("function")) or ""):
                 # Only calls into an imported module: `nodemailer.createTransport()`.
                 imports.instances[name] = callee + "()"
@@ -761,6 +788,9 @@ class JavaScriptAnalyzer:
             for t in targets
         ):
             found.add("nestjs")
+
+        if any(t == "fastify" or t.startswith("fastify.") for t in targets):
+            found.add("fastify")
 
         return found
 
@@ -904,6 +934,249 @@ class JavaScriptAnalyzer:
             call_sites=dict(sorted(scanner.call_sites.items())),
             method_branches=sorted(scanner.branches, key=lambda b: (b.start, b.method)),
         )
+
+    def _nestjs_global_prefixes(
+        self, root, imports: _Imports
+    ) -> list[NestJSGlobalPrefix]:
+        """Detect static NestJS global prefixes and excluded routes."""
+
+        app_instances = set()
+        configs = []
+
+        http_methods = {
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE",
+            "PATCH",
+            "OPTIONS",
+            "HEAD",
+            "ALL",
+        }
+
+        def static_string(node):
+            if node is None:
+                return None
+
+            if node.type == "string":
+                return _string_value(node)
+
+            if node.type == "template_string":
+                if any(
+                    child.type == "template_substitution"
+                    for child in node.named_children
+                ):
+                    return None
+
+                return _string_value(node)
+
+            return None
+
+        def property_name(pair):
+            key = pair.child_by_field_name("key")
+
+            if key is None or key.type == "computed_property_name":
+                return None
+
+            if key.type == "string":
+                return _string_value(key)
+
+            if key.type in {"property_identifier", "identifier"}:
+                return _text(key)
+
+            return None
+
+        def parse_exclusions(options):
+            excluded = []
+            seen_exclude = False
+
+            for child in options.named_children:
+                if child.type == "comment":
+                    continue
+
+                if child.type != "pair":
+                    return None
+
+                name = property_name(child)
+
+                if name is None:
+                    return None
+
+                if name != "exclude":
+                    continue
+
+                if seen_exclude:
+                    return None
+
+                seen_exclude = True
+                value = child.child_by_field_name("value")
+
+                if value is None or value.type != "array":
+                    return None
+
+                for item in value.named_children:
+                    if item.type == "comment":
+                        continue
+
+                    # String exclusion: applies to every HTTP method.
+                    if item.type == "string":
+                        path = static_string(item)
+
+                        if path is None or _NEST_EXCLUDE_PATTERN.search(path):
+                            return None
+
+                        excluded.append((path, None))
+                        continue
+
+                    # Object exclusion: path plus optional method.
+                    if item.type != "object":
+                        return None
+
+                    path = None
+                    method = None
+                    seen_path = False
+                    seen_method = False
+
+                    for prop in item.named_children:
+                        if prop.type == "comment":
+                            continue
+
+                        if prop.type != "pair":
+                            return None
+
+                        prop_name = property_name(prop)
+                        prop_value = prop.child_by_field_name("value")
+
+                        if prop_name == "path":
+                            if seen_path:
+                                return None
+
+                            seen_path = True
+                            path = static_string(prop_value)
+
+                        elif prop_name == "method":
+                            if seen_method:
+                                return None
+
+                            seen_method = True
+
+                            method = static_string(prop_value)
+
+                            if method is not None:
+                                method = method.upper()
+                            else:
+                                qualified = imports.qualify(
+                                    _dotted(prop_value) or ""
+                                )
+                                method = qualified.rsplit(".", 1)[-1]
+
+                            if method not in http_methods:
+                                return None
+
+                    if not seen_path or path is None or _NEST_EXCLUDE_PATTERN.search(path):
+                        return None
+
+                    excluded.append((path, method))
+
+            return excluded
+
+        # Find variables initialized with NestFactory.create().
+        for node in self._walk(root):
+            if node.type != "variable_declarator":
+                continue
+
+            name_node = node.child_by_field_name("name")
+            value = node.child_by_field_name("value")
+
+            if (
+                name_node is None
+                or name_node.type != "identifier"
+                or value is None
+            ):
+                continue
+
+            if value.type == "await_expression" and value.named_children:
+                value = value.named_children[0]
+
+            if value.type != "call_expression":
+                continue
+
+            function = value.child_by_field_name("function")
+            qualified = imports.qualify(_dotted(function) or "")
+
+            if qualified == "@nestjs/core.NestFactory.create":
+                app_instances.add(_text(name_node))
+
+        # Find setGlobalPrefix() calls on those application instances.
+        for node in self._walk(root):
+            if node.type != "call_expression":
+                continue
+
+            function = node.child_by_field_name("function")
+            name = _dotted(function)
+
+            if not name or "." not in name:
+                continue
+
+            receiver, method = name.rsplit(".", 1)
+
+            if receiver not in app_instances or method != "setGlobalPrefix":
+                continue
+
+            args = _args(node)
+
+            if not args:
+                configs.append(
+                    NestJSGlobalPrefix(prefix=None, valid=False)
+                )
+                continue
+
+            # The prefix must be statically known.
+            prefix = static_string(args[0])
+
+            if prefix is None:
+                configs.append(
+                    NestJSGlobalPrefix(prefix=None, valid=False)
+                )
+                continue
+
+            # Only the prefix and options arguments are supported.
+            if len(args) > 2:
+                configs.append(
+                    NestJSGlobalPrefix(prefix=prefix, valid=False)
+                )
+                continue
+
+            excluded = []
+
+            if len(args) == 2:
+                options = args[1]
+
+                if options.type != "object":
+                    configs.append(
+                        NestJSGlobalPrefix(prefix=prefix, valid=False)
+                    )
+                    continue
+
+                excluded = parse_exclusions(options)
+
+                # Do not guess when exclusions are dynamic or unsupported.
+                if excluded is None:
+                    configs.append(
+                        NestJSGlobalPrefix(prefix=prefix, valid=False)
+                    )
+                    continue
+
+            configs.append(
+                NestJSGlobalPrefix(
+                    prefix=prefix,
+                    excluded_routes=excluded,
+                    valid=True,
+                )
+            )
+
+        return configs
+
 
     def _nestjs_entry_points(self, root, rel: str, imports: _Imports) -> list[EntryPoint]:
         """Detect NestJS controller methods decorated with HTTP route decorators."""
@@ -1161,7 +1434,7 @@ class JavaScriptAnalyzer:
         qualified = imports.qualify(name)
         return any(qualified.startswith(m + ".") or qualified == m for m in imports.local_modules)
 
-    def _call_entry_points(self, root, rel, imports, apps, handlers, inline_nodes):
+    def _call_entry_points(self, root, rel, imports, apps, fastify_apps, handlers, inline_nodes):
         eps: list[EntryPoint] = []
         mounts: list[Mount] = []
         stack = [root]
@@ -1188,11 +1461,15 @@ class JavaScriptAnalyzer:
             args = _args(n)
             obj_name = _dotted(obj) or ""
             qualified_obj = imports.qualify(obj_name)
+            is_fastify = obj_name in fastify_apps or obj_name == "fastify"
 
             # express: app.get("/p", mw, handler) / router.route("/p").get(handler)
+            # fastify: fastify.get("/p", handler) on an instance, same verb shape
             if prop in _ROUTER_METHODS and args:
                 raw = _string_value(args[0])
-                route_obj = obj.type == "identifier" and (obj_name in apps or _ROUTER_NAME_RE.match(obj_name))
+                route_obj = obj.type == "identifier" and (
+                    obj_name in apps or is_fastify or _ROUTER_NAME_RE.match(obj_name)
+                )
                 if raw is None and obj.type == "call_expression":
                     # router.route("/p").get(h).post(h): walk back to the .route() call.
                     handler_args = []
@@ -1211,7 +1488,7 @@ class JavaScriptAnalyzer:
                         inner = inner_fn.child_by_field_name("object") if inner_prop in _ROUTER_METHODS else None
                 else:
                     handler_args = args[1:]
-                if route_obj and obj_name not in apps and handler_args and not self._looks_like_handler(handler_args[-1], imports):
+                if route_obj and obj_name not in apps and not is_fastify and handler_args and not self._looks_like_handler(handler_args[-1], imports):
                     route_obj = False  # e.g. an axios instance named `api`: api.post("/x", data)
                 if route_obj and raw is not None and handler_args and (raw.startswith("/") or raw == "*"):
                     method = prop.upper() if prop != "all" else "ANY"
@@ -1219,10 +1496,57 @@ class JavaScriptAnalyzer:
                     ref = self._handler_ref(handler_args[-1], rel, imports, f"<{method} {path}>", handlers, inline_nodes)
                     middleware = [imports.qualify(d) for d in (_dotted(a) for a in handler_args[:-1]) if d]
                     if ref:
-                        eps.append(EntryPoint(kind="http_route", framework="express", handler=ref, file=rel,
-                                              line=_line(n), name=f"{method} {path}", method=method, path=path,
-                                              middleware=middleware))
+                        eps.append(EntryPoint(kind="http_route", framework="fastify" if is_fastify else "express",
+                                              handler=ref, file=rel, line=_line(n), name=f"{method} {path}",
+                                              method=method, path=path, middleware=middleware))
                     continue
+
+            # fastify: fastify.route({ method: "GET", url: "/p", handler })
+            if prop == "route" and is_fastify and args and args[0].type == "object":
+                options: dict[str, object] = {}
+                for pair in args[0].named_children:
+                    if pair.type != "pair":
+                        continue
+                    key_node = pair.child_by_field_name("key")
+                    key = _string_value(key_node) if key_node is not None and key_node.type == "string" else _text(key_node)
+                    options[key] = pair.child_by_field_name("value")
+                method = _string_value(options["method"]) if options.get("method") is not None else None
+                url = _string_value(options.get("url")) if options.get("url") is not None else None
+                handler_node = options.get("handler")
+                if method and url and url.startswith("/") and handler_node is not None:
+                    method = method.upper()
+                    path = _express_path(url)
+                    ref = self._handler_ref(handler_node, rel, imports, f"<{method} {path}>", handlers, inline_nodes)
+                    if ref:
+                        eps.append(EntryPoint(kind="http_route", framework="fastify", handler=ref, file=rel,
+                                              line=_line(n), name=f"{method} {path}", method=method, path=path))
+                continue
+
+            # fastify mount: fastify.register(plugin, { prefix: "/api" })
+            if prop == "register" and is_fastify and args:
+                prefix = None
+                if len(args) >= 2 and args[1].type == "object":
+                    for pair in args[1].named_children:
+                        if pair.type != "pair":
+                            continue
+                        key_node = pair.child_by_field_name("key")
+                        key = _string_value(key_node) if key_node is not None and key_node.type == "string" else _text(key_node)
+                        if key == "prefix":
+                            prefix = _string_value(pair.child_by_field_name("value"))
+                if prefix:
+                    target_node = args[0]
+                    target = None
+                    if target_node.type == "identifier":
+                        target = imports.map.get(_text(target_node))
+                    elif target_node.type == "call_expression" and _text(target_node.child_by_field_name("function")) == "require":
+                        spec_args = _args(target_node)
+                        spec = _string_value(spec_args[0]) if spec_args else None
+                        target = resolve_specifier(spec, rel) if spec and spec.startswith(".") else None
+                    if target and target.endswith(".default"):
+                        target = target[: -len(".default")]
+                    if target and target in imports.local_modules:
+                        mounts.append(Mount(framework="fastify", prefix=prefix, target=target, file=rel, line=_line(n)))
+                continue
 
             # express mount: app.use("/api", router) / app.use("/api", require("./r"))
             if prop == "use" and len(args) >= 2 and (obj_name in apps or _ROUTER_NAME_RE.match(obj_name or "")):

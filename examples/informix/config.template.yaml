@@ -1,0 +1,45 @@
+# IBM Informix database adapter. The ODBC connection string stays in the
+# environment; this file is safe to commit after reviewing its allowlists.
+#
+#   pip install "legacy2mcp[db-informix]"
+#   # plus the IBM Informix ODBC driver (Informix Client SDK) installed on the host
+#   export LEGACY_INFORMIX_DSN='Driver={IBM INFORMIX ODBC DRIVER};Host=db.example;Service=9088;Server=ol_informix;Protocol=onsoctcp;Database=stores;UID=app;PWD=secret'
+#   legacy2mcp inspect --config config.yaml
+#
+# legacy2mcp adds DELIMIDENT=y to the connection, so use single quotes for
+# string literals in the queries below ('open', not "open").
+
+server:
+  name: informix-mcp
+  transport: stdio
+
+adapters:
+  - id: orders
+    type: db
+    config:
+      dialect: informix
+      dsn_env: LEGACY_INFORMIX_DSN
+      allow_write_operations: false
+      timeout_seconds: 15
+      tables:
+        - name: orders
+          schema: informix  # the table owner
+          operations: [select]
+          columns: [order_num, customer_num, order_date, ship_charge]
+          filterable_columns: [customer_num]
+          max_rows: 200
+      queries:
+        - name: orders_for_customer
+          sql: >
+            SELECT order_num, order_date, ship_charge
+            FROM informix.orders
+            WHERE customer_num = :customer_num
+          params:
+            - {name: customer_num, type: integer, required: true}
+          max_rows: 100
+          write: false
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

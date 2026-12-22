@@ -143,6 +143,40 @@ def test_express_routes_mounts_and_middleware():
     ]
     assert "express" in result.frameworks
 
+def test_fastify_routes_route_options_and_register_prefix():
+    result = _analyze("src/server.js", """
+        const Fastify = require("fastify");
+        const orders = require("./routes/orders");
+        const app = Fastify({ logger: true });
+        app.register(orders, { prefix: "/api" });
+        app.get("/health", async () => ({ ok: true }));
+        app.route({ method: "POST", url: "/events/:id", handler: async (request, reply) => {
+          await db.save(request.body);
+        } });
+    """)
+    routes = sorted((e.name, e.method, e.path, e.framework) for e in result.entry_points)
+    assert routes == [
+        ("GET /health", "GET", "/health", "fastify"),
+        ("POST /events/{id}", "POST", "/events/{id}", "fastify"),
+    ]
+    assert [(m.prefix, m.target, m.framework) for m in result.mounts] == [("/api", "src/routes/orders", "fastify")]
+    assert "fastify" in result.frameworks
+
+
+def test_fastify_plugin_parameter_routes():
+    result = _analyze("src/routes/orders.js", """
+        module.exports = async function orders(fastify) {
+          fastify.get("/orders/:id", async (request, reply) => request.params.id);
+          fastify.delete("/orders/:id", async (request, reply) => {});
+        };
+    """)
+    assert sorted((e.name, e.framework) for e in result.entry_points) == [
+        ("DELETE /orders/{id}", "fastify"),
+        ("GET /orders/{id}", "fastify"),
+    ]
+    assert "fastify" in result.frameworks
+
+
 def test_nestjs_controller_routes():
     result = _analyze("src/orders.controller.ts", """
         import { Controller, Get, Post } from "@nestjs/common";
@@ -507,6 +541,165 @@ def test_nestjs_object_form_controller_skips_dynamic_paths():
     assert _nest_routes(
         '@Controller({ path: `orders/${tenant}` })'
     ) == []
+
+
+def test_nestjs_global_prefix_detection():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+            app.setGlobalPrefix("api");
+        }
+    """)
+
+    assert len(result.nestjs_global_prefixes) == 1
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix == "api"
+    assert config.excluded_routes == []
+    assert config.valid is True
+
+
+def test_nestjs_global_prefix_ignores_dynamic_values():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+            app.setGlobalPrefix(process.env.API_PREFIX);
+        }
+    """)
+
+    assert len(result.nestjs_global_prefixes) == 1
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix is None
+    assert config.valid is False
+
+
+def test_nestjs_global_prefix_with_namespace_import():
+    result = _analyze("src/main.ts", """
+        import * as nest from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await nest.NestFactory.create(AppModule);
+            app.setGlobalPrefix("/api");
+        }
+    """)
+
+    assert len(result.nestjs_global_prefixes) == 1
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix == "/api"
+    assert config.valid is True
+
+
+def test_nestjs_global_prefix_with_static_template_string():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+            app.setGlobalPrefix(`api/v1`);
+        }
+    """)
+
+    assert len(result.nestjs_global_prefixes) == 1
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix == "api/v1"
+    assert config.valid is True
+
+
+def test_nestjs_global_prefix_with_static_exclusions():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+        import { RequestMethod } from "@nestjs/common";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+
+            app.setGlobalPrefix("api", {
+                exclude: [
+                    "health",
+                    { path: "metrics", method: RequestMethod.GET },
+                ],
+            });
+        }
+    """)
+
+    assert len(result.nestjs_global_prefixes) == 1
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix == "api"
+    assert config.valid is True
+    assert config.excluded_routes == [
+        ("health", None),
+        ("metrics", "GET"),
+    ]
+
+
+def test_nestjs_global_prefix_with_string_method_exclusion():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+
+            app.setGlobalPrefix("api", {
+                exclude: [
+                    { path: "metrics", method: "GET" },
+                ],
+            });
+        }
+    """)
+
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.valid is True
+    assert config.excluded_routes == [("metrics", "GET")]
+
+
+def test_nestjs_global_prefix_with_dynamic_exclusions_is_invalid():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+
+            app.setGlobalPrefix("api", {
+                exclude: [process.env.HEALTH_PATH],
+            });
+        }
+    """)
+
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix == "api"
+    assert config.valid is False
+
+
+def test_nestjs_global_prefix_with_unknown_exclusion_method_is_invalid():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+
+            app.setGlobalPrefix("api", {
+                exclude: [
+                    { path: "metrics", method: UNKNOWN_METHOD },
+                ],
+            });
+        }
+    """)
+
+    config = result.nestjs_global_prefixes[0]
+
+    assert config.prefix == "api"
+    assert config.valid is False
+
 
 def test_axios_instance_named_api_is_not_a_route():
     result = _analyze("client.js", """

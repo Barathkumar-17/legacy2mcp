@@ -16,7 +16,7 @@ Most contributions start here, and they're a good way to learn the pipeline.
 | You want to... | Edit | Test with |
 |---|---|---|
 | Detect a framework's routes, jobs or handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`), `analyzers/javascript.py` (`_call_entry_points`) or `analyzers/java.py` | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` / `test_analysis_java.py` |
-| Recognise a new side effect (an SDK call that writes, sends or pays) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) | same files, `test_side_effects` |
+| Recognise a new side effect (an SDK call that writes, sends or pays) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) / `classify_perl_call` (Perl) | same files, `test_side_effects` |
 | Change a risk rule | `risk/rules.py` | `tests/test_analysis_flows.py` |
 
 ## A new language

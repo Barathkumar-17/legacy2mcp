@@ -69,6 +69,9 @@ def test_round_trips_through_html_file(tmp_path):
     contract = LegacyInterfaceContract(
         source_label="https://example.com/",
         generated_at="2026-01-01T00:00:00+00:00",
+        base_url="https://example.com/fhir",
+        accept="application/fhir+json",
+        notes=["Review <security> declarations."],
         operations=[
             ContractOperation(
                 name="get_home",
@@ -84,8 +87,12 @@ def test_round_trips_through_html_file(tmp_path):
 
     reloaded = load_contract(str(path))
     assert reloaded.source_label == "https://example.com/"
+    assert reloaded.base_url == "https://example.com/fhir"
+    assert reloaded.accept == "application/fhir+json"
+    assert reloaded.notes == ["Review <security> declarations."]
     assert reloaded.operations[0].name == "get_home"
     assert reloaded.operations[0].fields[0].name == "q"
+    assert "Review &lt;security&gt; declarations." in path.read_text()
 
 
 def test_html_round_trip_survives_a_literal_closing_script_tag_in_content(tmp_path):

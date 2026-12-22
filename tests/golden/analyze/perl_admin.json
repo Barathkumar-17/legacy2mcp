@@ -1,0 +1,2815 @@
+{
+  "schema_version": "1",
+  "project": "perl_admin",
+  "summary": {
+    "files": 10,
+    "lines": 218,
+    "languages": {
+      "perl": {
+        "files": 10,
+        "lines": 218
+      }
+    },
+    "frameworks": [
+      "catalyst",
+      "cgi",
+      "dancer",
+      "mojolicious"
+    ],
+    "entry_points": 11,
+    "functions": 18,
+    "side_effects": {
+      "auth": 1,
+      "db": 17,
+      "email": 1,
+      "file": 1,
+      "http_out": 1
+    },
+    "flows": 11,
+    "risk": {
+      "read_only": 8,
+      "low_risk_write": 1,
+      "high_risk": 2
+    }
+  },
+  "scan": {
+    "included_files": 10,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "bin/nightly_report.cgi",
+      "language": "perl",
+      "name": "bin::nightly_report",
+      "lines": 18,
+      "imports": {
+        "CGI": "CGI",
+        "DBI": "DBI",
+        "strict": "strict",
+        "warnings": "warnings"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<main>",
+          "line": 1,
+          "end_line": 19,
+          "params": [
+            {
+              "name": "day",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$dbh.disconnect",
+            "$dbh.prepare",
+            "$q.header",
+            "$q.url_param",
+            "$sth.execute",
+            "$sth.fetchrow_array",
+            "CGI.new",
+            "DBI.connect",
+            "print"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$dbh.prepare",
+              "line": 11,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.execute",
+              "line": 12,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.fetchrow_array",
+              "line": 15,
+              "detail": "",
+              "verb": "fetchrow_array"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$dbh.disconnect": 18,
+            "$dbh.prepare": 11,
+            "$q.header": 14,
+            "$q.url_param": 9,
+            "$sth.execute": 12,
+            "$sth.fetchrow_array": 15,
+            "CGI.new": 8,
+            "DBI.connect": 10,
+            "print": 14
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "cgi-bin/legacy_delete.cgi",
+      "language": "perl",
+      "name": "cgi-bin::legacy_delete",
+      "lines": 15,
+      "imports": {
+        "CGI": "CGI",
+        "DBI": "DBI",
+        "strict": "strict",
+        "warnings": "warnings"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<main>",
+          "line": 1,
+          "end_line": 16,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": "form"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$dbh.do",
+            "$q.header",
+            "$q.param",
+            "CGI.new",
+            "DBI.connect",
+            "print"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$dbh.do",
+              "line": 14,
+              "detail": "orders",
+              "verb": "DELETE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$dbh.do": 14,
+            "$q.header": 13,
+            "$q.param": 10,
+            "CGI.new": 9,
+            "DBI.connect": 11,
+            "print": 13
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "dancer.pl",
+      "language": "perl",
+      "name": "dancer",
+      "lines": 17,
+      "imports": {
+        "AdminApp::Service::Reports": "AdminApp::Service::Reports",
+        "Dancer2": "Dancer2",
+        "strict": "strict",
+        "warnings": "warnings"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<GET /status>",
+          "line": 8,
+          "end_line": 10,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "to_json"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "to_json": 9
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<POST /sync>",
+          "line": 12,
+          "end_line": 15,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "AdminApp::Service::Reports.sync_customers",
+            "to_json"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "AdminApp::Service::Reports.sync_customers": 13,
+            "to_json": 14
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "lib/AdminApp.pm",
+      "language": "perl",
+      "name": "AdminApp",
+      "lines": 18,
+      "imports": {
+        "Mojo::Base": "Mojo::Base"
+      },
+      "exports": {
+        "startup": "AdminApp.startup"
+      },
+      "functions": [
+        {
+          "qualname": "AdminApp.startup",
+          "line": 5,
+          "end_line": 16,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$admin->get('/orders').to",
+            "$admin->get('/orders/:id').to",
+            "$admin->get('/reports/export').to",
+            "$admin->post('/orders/:id/refund').to",
+            "$admin.get",
+            "$admin.post",
+            "$r->get('/health').to",
+            "$r->under('/admin').to",
+            "$r.get",
+            "$r.under",
+            "AdminApp.routes",
+            "shift"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$admin->get('/orders').to": 12,
+            "$admin->get('/orders/:id').to": 13,
+            "$admin->get('/reports/export').to": 15,
+            "$admin->post('/orders/:id/refund').to": 14,
+            "$admin.get": 12,
+            "$admin.post": 14,
+            "$r->get('/health').to": 9,
+            "$r->under('/admin').to": 11,
+            "$r.get": 9,
+            "$r.under": 11,
+            "AdminApp.routes": 7,
+            "shift": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp",
+          "line": 1,
+          "bases": [
+            "Mojolicious"
+          ],
+          "methods": [
+            "startup"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "lib/AdminApp/Controller/Health.pm",
+      "language": "perl",
+      "name": "AdminApp::Controller::Health",
+      "lines": 10,
+      "imports": {
+        "Mojo::Base": "Mojo::Base"
+      },
+      "exports": {
+        "check": "AdminApp::Controller::Health.check"
+      },
+      "functions": [
+        {
+          "qualname": "AdminApp::Controller::Health.check",
+          "line": 5,
+          "end_line": 8,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "AdminApp::Controller::Health.render",
+            "shift"
+          ],
+          "side_effects": [],
+          "docstring": "GET /health",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "AdminApp::Controller::Health.render": 7,
+            "shift": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp::Controller::Health",
+          "line": 1,
+          "bases": [
+            "Mojolicious::Controller"
+          ],
+          "methods": [
+            "check"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "lib/AdminApp/Controller/Orders.pm",
+      "language": "perl",
+      "name": "AdminApp::Controller::Orders",
+      "lines": 27,
+      "imports": {
+        "Mojo::Base": "Mojo::Base"
+      },
+      "exports": {
+        "index": "AdminApp::Controller::Orders.index",
+        "refund": "AdminApp::Controller::Orders.refund",
+        "show": "AdminApp::Controller::Orders.show"
+      },
+      "functions": [
+        {
+          "qualname": "AdminApp::Controller::Orders.index",
+          "line": 5,
+          "end_line": 9,
+          "params": [
+            {
+              "name": "status",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "AdminApp::Controller::Orders.param",
+            "AdminApp::Controller::Orders.render",
+            "AdminApp::Service::Reports.open_orders",
+            "shift"
+          ],
+          "side_effects": [],
+          "docstring": "GET /admin/orders",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "AdminApp::Controller::Orders.param": 7,
+            "AdminApp::Controller::Orders.render": 8,
+            "AdminApp::Service::Reports.open_orders": 7,
+            "shift": 6
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "AdminApp::Controller::Orders.show",
+          "line": 12,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$dbh.prepare",
+            "$sth.execute",
+            "$sth.fetchrow_hashref",
+            "AdminApp::Controller::Orders.param",
+            "AdminApp::Controller::Orders.render",
+            "AdminApp::Service::Reports.dbh",
+            "shift"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$dbh.prepare",
+              "line": 15,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.execute",
+              "line": 16,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.fetchrow_hashref",
+              "line": 17,
+              "detail": "",
+              "verb": "fetchrow_hashref"
+            }
+          ],
+          "docstring": "GET /admin/orders/:id",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$dbh.prepare": 15,
+            "$sth.execute": 16,
+            "$sth.fetchrow_hashref": 17,
+            "AdminApp::Controller::Orders.param": 16,
+            "AdminApp::Controller::Orders.render": 17,
+            "AdminApp::Service::Reports.dbh": 14,
+            "shift": 13
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "AdminApp::Controller::Orders.refund",
+          "line": 21,
+          "end_line": 25,
+          "params": [
+            {
+              "name": "amount_cents",
+              "type": null,
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "AdminApp::Controller::Orders.param",
+            "AdminApp::Controller::Orders.render",
+            "AdminApp::Service::Refunds.refund",
+            "shift"
+          ],
+          "side_effects": [],
+          "docstring": "POST /admin/orders/:id/refund",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "AdminApp::Controller::Orders.param": 23,
+            "AdminApp::Controller::Orders.render": 24,
+            "AdminApp::Service::Refunds.refund": 23,
+            "shift": 22
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp::Controller::Orders",
+          "line": 1,
+          "bases": [
+            "Mojolicious::Controller"
+          ],
+          "methods": [
+            "index",
+            "show",
+            "refund"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "lib/AdminApp/Controller/Reports.pm",
+      "language": "perl",
+      "name": "AdminApp::Controller::Reports",
+      "lines": 12,
+      "imports": {
+        "Mojo::Base": "Mojo::Base"
+      },
+      "exports": {
+        "export": "AdminApp::Controller::Reports.export"
+      },
+      "functions": [
+        {
+          "qualname": "AdminApp::Controller::Reports.export",
+          "line": 5,
+          "end_line": 10,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$self->res->headers.content_disposition",
+            "$self->res.headers",
+            "AdminApp::Controller::Reports.render",
+            "AdminApp::Controller::Reports.res",
+            "AdminApp::Service::Reports.open_orders",
+            "shift"
+          ],
+          "side_effects": [],
+          "docstring": "GET /admin/reports/export",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$self->res->headers.content_disposition": 8,
+            "$self->res.headers": 8,
+            "AdminApp::Controller::Reports.render": 9,
+            "AdminApp::Controller::Reports.res": 8,
+            "AdminApp::Service::Reports.open_orders": 7,
+            "shift": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp::Controller::Reports",
+          "line": 1,
+          "bases": [
+            "Mojolicious::Controller"
+          ],
+          "methods": [
+            "export"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "lib/AdminApp/Service/Refunds.pm",
+      "language": "perl",
+      "name": "AdminApp::Service::Refunds",
+      "lines": 40,
+      "imports": {
+        "DBI": "DBI",
+        "Email::Sender::Simple": "Email::Sender::Simple",
+        "Email::Simple": "Email::Simple",
+        "LWP::UserAgent": "LWP::UserAgent",
+        "strict": "strict",
+        "warnings": "warnings"
+      },
+      "exports": {
+        "refund": "AdminApp::Service::Refunds.refund"
+      },
+      "functions": [
+        {
+          "qualname": "AdminApp::Service::Refunds.refund",
+          "line": 10,
+          "end_line": 38,
+          "params": [
+            {
+              "name": "order_id",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "amount_cents",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$dbh.do",
+            "$dbh.prepare",
+            "$res.is_success",
+            "$sth.execute",
+            "$sth.fetchrow_array",
+            "$ua.post",
+            "AdminApp::Service::Refunds.sendmail",
+            "DBI.connect",
+            "Email::Simple.create",
+            "LWP::UserAgent.new",
+            "close",
+            "die",
+            "open",
+            "print"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$dbh.prepare",
+              "line": 14,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.execute",
+              "line": 15,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.fetchrow_array",
+              "line": 16,
+              "detail": "",
+              "verb": "fetchrow_array"
+            },
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "$ua.post",
+              "line": 19,
+              "detail": "https://pay.example.com/v1/refunds",
+              "verb": "post"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$dbh.do",
+              "line": 25,
+              "detail": "orders",
+              "verb": "UPDATE"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "sendmail",
+              "line": 31,
+              "detail": "",
+              "verb": "sendmail"
+            },
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "open",
+              "line": 33,
+              "detail": "/var/log/admin/refunds.log",
+              "verb": "open"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$dbh.do": 25,
+            "$dbh.prepare": 14,
+            "$res.is_success": 23,
+            "$sth.execute": 15,
+            "$sth.fetchrow_array": 16,
+            "$ua.post": 19,
+            "AdminApp::Service::Refunds.sendmail": 31,
+            "DBI.connect": 13,
+            "Email::Simple.create": 27,
+            "LWP::UserAgent.new": 18,
+            "close": 35,
+            "die": 33,
+            "open": 33,
+            "print": 34
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp::Service::Refunds",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "refund"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "lib/AdminApp/Service/Reports.pm",
+      "language": "perl",
+      "name": "AdminApp::Service::Reports",
+      "lines": 34,
+      "imports": {
+        "DBI": "DBI",
+        "strict": "strict",
+        "warnings": "warnings"
+      },
+      "exports": {
+        "dbh": "AdminApp::Service::Reports.dbh",
+        "open_orders": "AdminApp::Service::Reports.open_orders",
+        "sync_customers": "AdminApp::Service::Reports.sync_customers"
+      },
+      "functions": [
+        {
+          "qualname": "AdminApp::Service::Reports.dbh",
+          "line": 9,
+          "end_line": 13,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "DBI.connect",
+            "shift"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "DBI.connect": 11,
+            "shift": 10
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "AdminApp::Service::Reports.open_orders",
+          "line": 15,
+          "end_line": 25,
+          "params": [
+            {
+              "name": "status",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$dbh.prepare",
+            "$sth.execute",
+            "$sth.fetchrow_hashref",
+            "AdminApp::Service::Reports.dbh",
+            "push"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$dbh.prepare",
+              "line": 18,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.execute",
+              "line": 19,
+              "detail": "orders",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$sth.fetchrow_hashref",
+              "line": 21,
+              "detail": "",
+              "verb": "fetchrow_hashref"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$dbh.prepare": 18,
+            "$sth.execute": 19,
+            "$sth.fetchrow_hashref": 21,
+            "AdminApp::Service::Reports.dbh": 17,
+            "push": 22
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "AdminApp::Service::Reports.sync_customers",
+          "line": 27,
+          "end_line": 32,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$dbh.do",
+            "AdminApp::Service::Reports.dbh",
+            "shift"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$dbh.do",
+              "line": 30,
+              "detail": "customer_sync",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$dbh.do": 30,
+            "AdminApp::Service::Reports.dbh": 29,
+            "shift": 28
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "AdminApp::Service::Reports",
+          "line": 1,
+          "bases": [],
+          "methods": [
+            "dbh",
+            "open_orders",
+            "sync_customers"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "lib/Storefront/Controller/Catalog.pm",
+      "language": "perl",
+      "name": "Storefront::Controller::Catalog",
+      "lines": 27,
+      "imports": {
+        "Moose": "Moose",
+        "namespace::autoclean": "namespace::autoclean"
+      },
+      "exports": {
+        "authz": "Storefront::Controller::Catalog.authz",
+        "base": "Storefront::Controller::Catalog.base",
+        "item": "Storefront::Controller::Catalog.item",
+        "list": "Storefront::Controller::Catalog.list"
+      },
+      "functions": [
+        {
+          "qualname": "Storefront::Controller::Catalog.authz",
+          "line": 7,
+          "end_line": 10,
+          "params": [
+            {
+              "name": "user",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$c->req.params",
+            "$c.authenticate",
+            "$c.req"
+          ],
+          "side_effects": [
+            {
+              "kind": "auth",
+              "op": "read",
+              "call": "$c.authenticate",
+              "line": 9,
+              "detail": "",
+              "verb": "authenticate"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$c->req.params": 9,
+            "$c.authenticate": 9,
+            "$c.req": 9
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Storefront::Controller::Catalog.base",
+          "line": 12,
+          "end_line": 15,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$c.model",
+            "$c.stash"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$c.model": 14,
+            "$c.stash": 14
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Storefront::Controller::Catalog.list",
+          "line": 17,
+          "end_line": 20,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$c->model('DB::Catalog').search",
+            "$c.model",
+            "$c.stash"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$c->model('DB::Catalog').search",
+              "line": 19,
+              "detail": "DB::Catalog",
+              "verb": "search"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$c->model('DB::Catalog').search": 19,
+            "$c.model": 19,
+            "$c.stash": 19
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Storefront::Controller::Catalog.item",
+          "line": 22,
+          "end_line": 25,
+          "params": [
+            {
+              "name": "sku",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$c->model('DB::Catalog').find",
+            "$c.model",
+            "$c.stash"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$c->model('DB::Catalog').find",
+              "line": 24,
+              "detail": "DB::Catalog",
+              "verb": "find"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$c->model('DB::Catalog').find": 24,
+            "$c.model": 24,
+            "$c.stash": 24
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Storefront::Controller::Catalog",
+          "line": 1,
+          "bases": [
+            "Catalyst::Controller"
+          ],
+          "methods": [
+            "authz",
+            "base",
+            "list",
+            "item"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "mojolicious",
+      "handler": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.index",
+      "file": "lib/AdminApp.pm",
+      "line": 12,
+      "name": "GET /admin/orders",
+      "method": "GET",
+      "path": "/admin/orders",
+      "params": [
+        {
+          "name": "status",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": [
+        "auth#check"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "mojolicious",
+      "handler": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+      "file": "lib/AdminApp.pm",
+      "line": 13,
+      "name": "GET /admin/orders/{id}",
+      "method": "GET",
+      "path": "/admin/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth#check"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "mojolicious",
+      "handler": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.refund",
+      "file": "lib/AdminApp.pm",
+      "line": 14,
+      "name": "POST /admin/orders/{id}/refund",
+      "method": "POST",
+      "path": "/admin/orders/{id}/refund",
+      "params": [
+        {
+          "name": "amount_cents",
+          "type": null,
+          "required": false,
+          "location": "body"
+        },
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth#check"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "mojolicious",
+      "handler": "lib/AdminApp/Controller/Reports.pm::AdminApp::Controller::Reports.export",
+      "file": "lib/AdminApp.pm",
+      "line": 15,
+      "name": "GET /admin/reports/export",
+      "method": "GET",
+      "path": "/admin/reports/export",
+      "params": [],
+      "middleware": [
+        "auth#check"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "cgi",
+      "handler": "bin/nightly_report.cgi::<main>",
+      "file": "bin/nightly_report.cgi",
+      "line": 1,
+      "name": "GET /bin/nightly_report",
+      "method": "GET",
+      "path": "/bin/nightly_report",
+      "params": [
+        {
+          "name": "day",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "catalyst",
+      "handler": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.list",
+      "file": "lib/Storefront/Controller/Catalog.pm",
+      "line": 17,
+      "name": "ANY /catalog",
+      "method": "ANY",
+      "path": "/catalog",
+      "params": [],
+      "middleware": [
+        "authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "catalyst",
+      "handler": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.item",
+      "file": "lib/Storefront/Controller/Catalog.pm",
+      "line": 22,
+      "name": "ANY /catalog/item/{sku}",
+      "method": "ANY",
+      "path": "/catalog/item/{sku}",
+      "params": [
+        {
+          "name": "sku",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "authenticate"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "cgi",
+      "handler": "cgi-bin/legacy_delete.cgi::<main>",
+      "file": "cgi-bin/legacy_delete.cgi",
+      "line": 1,
+      "name": "POST /cgi-bin/legacy_delete",
+      "method": "POST",
+      "path": "/cgi-bin/legacy_delete",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": false,
+          "location": "form"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "mojolicious",
+      "handler": "lib/AdminApp/Controller/Health.pm::AdminApp::Controller::Health.check",
+      "file": "lib/AdminApp.pm",
+      "line": 9,
+      "name": "GET /health",
+      "method": "GET",
+      "path": "/health",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "dancer",
+      "handler": "dancer.pl::<GET /status>",
+      "file": "dancer.pl",
+      "line": 8,
+      "name": "GET /status",
+      "method": "GET",
+      "path": "/status",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "dancer",
+      "handler": "dancer.pl::<POST /sync>",
+      "file": "dancer.pl",
+      "line": 12,
+      "name": "POST /sync",
+      "method": "POST",
+      "path": "/sync",
+      "params": [],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "dancer.pl::<POST /sync>",
+        "target": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.sync_customers",
+        "kind": "call",
+        "line": 13
+      },
+      {
+        "source": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.index",
+        "target": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+        "kind": "call",
+        "line": 7
+      },
+      {
+        "source": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.refund",
+        "target": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "kind": "call",
+        "line": 23
+      },
+      {
+        "source": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+        "target": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+        "kind": "call",
+        "line": 14
+      },
+      {
+        "source": "lib/AdminApp/Controller/Reports.pm::AdminApp::Controller::Reports.export",
+        "target": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+        "kind": "call",
+        "line": 7
+      },
+      {
+        "source": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+        "target": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+        "kind": "call",
+        "line": 17
+      },
+      {
+        "source": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.sync_customers",
+        "target": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+        "kind": "call",
+        "line": 29
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "dancer.pl",
+        "target": "lib/AdminApp/Service/Reports.pm",
+        "names": [
+          "AdminApp::Service::Reports"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "auth",
+        "kind": "auth",
+        "label": "auth / credentials"
+      },
+      {
+        "id": "db",
+        "kind": "db",
+        "label": "database"
+      },
+      {
+        "id": "db:DB::Catalog",
+        "kind": "db",
+        "label": "DB::Catalog"
+      },
+      {
+        "id": "db:customer_sync",
+        "kind": "db",
+        "label": "customer_sync"
+      },
+      {
+        "id": "db:orders",
+        "kind": "db",
+        "label": "orders"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "file:/var/log/admin/refunds.log",
+        "kind": "file",
+        "label": "/var/log/admin/refunds.log"
+      },
+      {
+        "id": "http:pay.example.com",
+        "kind": "http_out",
+        "label": "pay.example.com"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "bin/nightly_report.cgi::<main>",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "bin/nightly_report.cgi::<main>",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "cgi-bin/legacy_delete.cgi::<main>",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "resource": "file:/var/log/admin/refunds.log",
+        "op": "write"
+      },
+      {
+        "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+        "resource": "http:pay.example.com",
+        "op": "write"
+      },
+      {
+        "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.sync_customers",
+        "resource": "db:customer_sync",
+        "op": "write"
+      },
+      {
+        "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.authz",
+        "resource": "auth",
+        "op": "read"
+      },
+      {
+        "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.item",
+        "resource": "db:DB::Catalog",
+        "op": "read"
+      },
+      {
+        "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.list",
+        "resource": "db:DB::Catalog",
+        "op": "read"
+      }
+    ],
+    "stats": {
+      "internal_calls": 7,
+      "unresolved_calls": 81,
+      "external_packages": [
+        "CGI",
+        "DBI",
+        "Dancer2",
+        "Email::Sender::Simple",
+        "Email::Simple",
+        "LWP::UserAgent",
+        "Mojo::Base",
+        "Moose",
+        "namespace::autoclean",
+        "strict",
+        "warnings"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "get-admin-orders",
+      "name": "GET /admin/orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/orders",
+      "handler": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.index",
+      "framework": "mojolicious",
+      "method": "GET",
+      "path": "/admin/orders",
+      "description": "GET /admin/orders",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.index",
+          "line": 5,
+          "label": "GET /admin/orders -> AdminApp::Controller::Orders.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 7,
+          "label": "calls AdminApp::Service::Reports.open_orders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 2,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+          "line": 17,
+          "label": "calls AdminApp::Service::Reports.dbh",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 18,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 19,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 21,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.index",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "read"
+        },
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth#check"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-admin-orders-id",
+      "name": "GET /admin/orders/:id",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/orders/{id}",
+      "handler": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+      "framework": "mojolicious",
+      "method": "GET",
+      "path": "/admin/orders/{id}",
+      "description": "GET /admin/orders/:id",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+          "line": 12,
+          "label": "GET /admin/orders/{id} -> AdminApp::Controller::Orders.show",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+          "line": 14,
+          "label": "calls AdminApp::Service::Reports.dbh",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+          "line": 15,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+          "line": 16,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+          "line": 17,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.show",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "read"
+        },
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth#check"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-admin-orders-id-refund",
+      "name": "POST /admin/orders/:id/refund",
+      "entry_kind": "http_route",
+      "entry_name": "POST /admin/orders/{id}/refund",
+      "handler": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.refund",
+      "framework": "mojolicious",
+      "method": "POST",
+      "path": "/admin/orders/{id}/refund",
+      "description": "POST /admin/orders/:id/refund",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.refund",
+          "line": 21,
+          "label": "POST /admin/orders/{id}/refund -> AdminApp::Controller::Orders.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 23,
+          "label": "calls AdminApp::Service::Refunds.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 14,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 15,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 16,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 19,
+          "label": "sends to pay.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:pay.example.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 7,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 25,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 8,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 31,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        },
+        {
+          "order": 9,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund",
+          "line": 33,
+          "label": "writes /var/log/admin/refunds.log",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:/var/log/admin/refunds.log",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "lib/AdminApp/Controller/Orders.pm::AdminApp::Controller::Orders.refund",
+        "lib/AdminApp/Service/Refunds.pm::AdminApp::Service::Refunds.refund"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "read"
+        },
+        {
+          "resource": "db:orders",
+          "op": "write"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "file:/var/log/admin/refunds.log",
+          "op": "write"
+        },
+        {
+          "resource": "http:pay.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (pay.example.com)",
+          "where": "lib/AdminApp/Service/Refunds.pm:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes orders",
+          "where": "lib/AdminApp/Service/Refunds.pm:25"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "lib/AdminApp/Service/Refunds.pm:31"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes files (/var/log/admin/refunds.log)",
+          "where": "lib/AdminApp/Service/Refunds.pm:33"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth#check"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-admin-reports-export",
+      "name": "GET /admin/reports/export",
+      "entry_kind": "http_route",
+      "entry_name": "GET /admin/reports/export",
+      "handler": "lib/AdminApp/Controller/Reports.pm::AdminApp::Controller::Reports.export",
+      "framework": "mojolicious",
+      "method": "GET",
+      "path": "/admin/reports/export",
+      "description": "GET /admin/reports/export",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/AdminApp/Controller/Reports.pm::AdminApp::Controller::Reports.export",
+          "line": 5,
+          "label": "GET /admin/reports/export -> AdminApp::Controller::Reports.export",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 7,
+          "label": "calls AdminApp::Service::Reports.open_orders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 2,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+          "line": 17,
+          "label": "calls AdminApp::Service::Reports.dbh",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 18,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 19,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders",
+          "line": 21,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/AdminApp/Controller/Reports.pm::AdminApp::Controller::Reports.export",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.open_orders"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "read"
+        },
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth#check"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-bin-nightly-report",
+      "name": "GET /bin/nightly_report",
+      "entry_kind": "http_route",
+      "entry_name": "GET /bin/nightly_report",
+      "handler": "bin/nightly_report.cgi::<main>",
+      "framework": "cgi",
+      "method": "GET",
+      "path": "/bin/nightly_report",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "bin/nightly_report.cgi::<main>",
+          "line": 1,
+          "label": "GET /bin/nightly_report -> <main>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "bin/nightly_report.cgi::<main>",
+          "line": 11,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "bin/nightly_report.cgi::<main>",
+          "line": 12,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "bin/nightly_report.cgi::<main>",
+          "line": 15,
+          "label": "reads database",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "bin/nightly_report.cgi::<main>"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "read"
+        },
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "any-catalog",
+      "name": "ANY /catalog",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /catalog",
+      "handler": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.list",
+      "framework": "catalyst",
+      "method": "ANY",
+      "path": "/catalog",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.list",
+          "line": 17,
+          "label": "ANY /catalog -> Storefront::Controller::Catalog.list",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.list",
+          "line": 19,
+          "label": "reads DB::Catalog",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:DB::Catalog",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.list"
+      ],
+      "resources": [
+        {
+          "resource": "db:DB::Catalog",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "any-catalog-item-sku",
+      "name": "ANY /catalog/item/{sku}",
+      "entry_kind": "http_route",
+      "entry_name": "ANY /catalog/item/{sku}",
+      "handler": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.item",
+      "framework": "catalyst",
+      "method": "ANY",
+      "path": "/catalog/item/{sku}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.item",
+          "line": 22,
+          "label": "ANY /catalog/item/{sku} -> Storefront::Controller::Catalog.item",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.item",
+          "line": 24,
+          "label": "reads DB::Catalog",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:DB::Catalog",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/Storefront/Controller/Catalog.pm::Storefront::Controller::Catalog.item"
+      ],
+      "resources": [
+        {
+          "resource": "db:DB::Catalog",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "authenticate"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-cgi-bin-legacy-delete",
+      "name": "POST /cgi-bin/legacy_delete",
+      "entry_kind": "http_route",
+      "entry_name": "POST /cgi-bin/legacy_delete",
+      "handler": "cgi-bin/legacy_delete.cgi::<main>",
+      "framework": "cgi",
+      "method": "POST",
+      "path": "/cgi-bin/legacy_delete",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "cgi-bin/legacy_delete.cgi::<main>",
+          "line": 1,
+          "label": "POST /cgi-bin/legacy_delete -> <main>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "cgi-bin/legacy_delete.cgi::<main>",
+          "line": 14,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "cgi-bin/legacy_delete.cgi::<main>"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes orders records",
+          "where": "cgi-bin/legacy_delete.cgi:14"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "cgi-bin/legacy_delete.cgi:1"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-health",
+      "name": "GET /health",
+      "entry_kind": "http_route",
+      "entry_name": "GET /health",
+      "handler": "lib/AdminApp/Controller/Health.pm::AdminApp::Controller::Health.check",
+      "framework": "mojolicious",
+      "method": "GET",
+      "path": "/health",
+      "description": "GET /health",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "lib/AdminApp/Controller/Health.pm::AdminApp::Controller::Health.check",
+          "line": 5,
+          "label": "GET /health -> AdminApp::Controller::Health.check",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "lib/AdminApp/Controller/Health.pm::AdminApp::Controller::Health.check"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-status",
+      "name": "GET /status",
+      "entry_kind": "http_route",
+      "entry_name": "GET /status",
+      "handler": "dancer.pl::<GET /status>",
+      "framework": "dancer",
+      "method": "GET",
+      "path": "/status",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "dancer.pl::<GET /status>",
+          "line": 8,
+          "label": "GET /status -> <GET /status>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "dancer.pl::<GET /status>"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-sync",
+      "name": "POST /sync",
+      "entry_kind": "http_route",
+      "entry_name": "POST /sync",
+      "handler": "dancer.pl::<POST /sync>",
+      "framework": "dancer",
+      "method": "POST",
+      "path": "/sync",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "dancer.pl::<POST /sync>",
+          "line": 12,
+          "label": "POST /sync -> <POST /sync>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.sync_customers",
+          "line": 13,
+          "label": "calls AdminApp::Service::Reports.sync_customers",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 2,
+          "kind": "call",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+          "line": 29,
+          "label": "calls AdminApp::Service::Reports.dbh",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.sync_customers",
+          "line": 30,
+          "label": "writes customer_sync",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:customer_sync",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "dancer.pl::<POST /sync>",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.dbh",
+        "lib/AdminApp/Service/Reports.pm::AdminApp::Service::Reports.sync_customers"
+      ],
+      "resources": [
+        {
+          "resource": "db:customer_sync",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes customer_sync",
+          "where": "lib/AdminApp/Service/Reports.pm:30"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "dancer.pl:12"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_admin_orders",
+      "flow_id": "get-admin-orders",
+      "description": "GET /admin/orders. Reads database, orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_admin_orders_by_id",
+      "flow_id": "get-admin-orders-id",
+      "description": "GET /admin/orders/:id. Reads database, orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "refund_admin_orders_by_id",
+      "flow_id": "post-admin-orders-id-refund",
+      "description": "POST /admin/orders/:id/refund. Reads database. Changes /var/log/admin/refunds.log, email, orders, pay.example.com.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/admin/orders/{id}/refund",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "amount_cents": {
+            "type": "string",
+            "description": "request body field"
+          },
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_admin_reports_export",
+      "flow_id": "get-admin-reports-export",
+      "description": "GET /admin/reports/export. Reads database, orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/admin/reports/export",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_bin_nightly_report",
+      "flow_id": "get-bin-nightly-report",
+      "description": "GET /bin/nightly_report. Reads database, orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/bin/nightly_report",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "any_catalog",
+      "flow_id": "any-catalog",
+      "description": "ANY /catalog. Reads DB::Catalog.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/catalog",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "any_catalog_item_by_sku",
+      "flow_id": "any-catalog-item-sku",
+      "description": "ANY /catalog/item/{sku}. Reads DB::Catalog.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "ANY",
+      "path": "/catalog/item/{sku}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sku"
+        ]
+      },
+      "notes": [
+        "method ANY isn't concrete; `generate` can't wire it without review"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "legacy_delete_cgi_bin",
+      "flow_id": "post-cgi-bin-legacy-delete",
+      "description": "POST /cgi-bin/legacy_delete. Changes orders.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/cgi-bin/legacy_delete",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "form field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_health",
+      "flow_id": "get-health",
+      "description": "GET /health.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/health",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_status",
+      "flow_id": "get-status",
+      "description": "GET /status.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/status",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "sync",
+      "flow_id": "post-sync",
+      "description": "POST /sync. Changes customer_sync.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/sync",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "catalog-agent",
+        "name": "Catalog agent",
+        "role": "specialist",
+        "description": "Handles catalog requests with 0 tools, all read-only.",
+        "domain": "catalog",
+        "flows": [
+          "any-catalog",
+          "any-catalog-item-sku"
+        ],
+        "tool_flows": [],
+        "risk": "read_only"
+      },
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 3 tools; 1 changes data and needs approval.",
+        "domain": "orders",
+        "flows": [
+          "get-admin-orders",
+          "get-admin-orders-id",
+          "post-admin-orders-id-refund"
+        ],
+        "tool_flows": [
+          "get-admin-orders",
+          "get-admin-orders-id",
+          "post-admin-orders-id-refund"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "reports-agent",
+        "name": "Reports agent",
+        "role": "specialist",
+        "description": "Handles reports requests with 1 tool, all read-only.",
+        "domain": "reports",
+        "flows": [
+          "get-admin-reports-export"
+        ],
+        "tool_flows": [
+          "get-admin-reports-export"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "bin-agent",
+        "name": "Bin agent",
+        "role": "specialist",
+        "description": "Handles bin requests with 1 tool, all read-only.",
+        "domain": "bin",
+        "flows": [
+          "get-bin-nightly-report"
+        ],
+        "tool_flows": [
+          "get-bin-nightly-report"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "health-agent",
+        "name": "Health agent",
+        "role": "specialist",
+        "description": "Handles health requests with 1 tool, all read-only.",
+        "domain": "health",
+        "flows": [
+          "get-health"
+        ],
+        "tool_flows": [
+          "get-health"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "status-agent",
+        "name": "Status agent",
+        "role": "specialist",
+        "description": "Handles status requests with 1 tool, all read-only.",
+        "domain": "status",
+        "flows": [
+          "get-status"
+        ],
+        "tool_flows": [
+          "get-status"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "cgi-bin-agent",
+        "name": "Cgi bin agent",
+        "role": "specialist",
+        "description": "Handles cgi bin requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "cgi-bin",
+        "flows": [
+          "post-cgi-bin-legacy-delete"
+        ],
+        "tool_flows": [
+          "post-cgi-bin-legacy-delete"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "sync-agent",
+        "name": "Sync agent",
+        "role": "specialist",
+        "description": "Handles sync requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "sync",
+        "flows": [
+          "post-sync"
+        ],
+        "tool_flows": [
+          "post-sync"
+        ],
+        "risk": "low_risk_write"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "post-admin-orders-id-refund",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "sends data to an external service (pay.example.com)"
+      },
+      {
+        "flow_id": "post-cgi-bin-legacy-delete",
+        "agent": "cgi-bin-agent",
+        "level": "human",
+        "reason": "deletes orders records"
+      },
+      {
+        "flow_id": "post-sync",
+        "agent": "sync-agent",
+        "level": "policy",
+        "reason": "writes customer_sync"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "post-admin-orders-id-refund",
+        "get-admin-reports-export",
+        "get-bin-nightly-report"
+      ],
+      "evidence": [
+        "POST /admin/orders/{id}/refund: file",
+        "GET /admin/reports/export: report",
+        "GET /bin/nightly_report: report"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-admin-orders",
+        "get-admin-orders-id",
+        "get-admin-reports-export",
+        "get-bin-nightly-report",
+        "get-status"
+      ],
+      "evidence": [
+        "GET /admin/orders: order, status",
+        "GET /admin/orders/{id}: order",
+        "GET /admin/reports/export: order",
+        "GET /bin/nightly_report: order",
+        "GET /status: status"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 6 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 5,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-admin-orders",
+          "get-admin-orders-id",
+          "get-admin-reports-export",
+          "get-bin-nightly-report",
+          "get-health",
+          "get-status"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-sync"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 2 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 8 specialist agent(s); add 2 high-risk tool(s) (deletes orders records; sends data to an external service; sends email outside the system) behind human approval on every call, and 2 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 22,
+        "risk": "high_risk",
+        "tool_flows": [
+          "post-admin-orders-id-refund",
+          "post-cgi-bin-legacy-delete"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

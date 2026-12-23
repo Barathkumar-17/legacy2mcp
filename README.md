@@ -10,6 +10,11 @@
 
 # OWASP legacy2mcp
 
+**Built for insurance and regulated enterprises: legacy2mcp helps insurers, third-party
+administrators (TPAs), claims operations and compliance teams safely connect AI agents
+to the policy, claims and payment systems they already run. It is read-only by default,
+every call is audit-logged, and nothing writes until you allow it.**
+
 **Understand any codebase, then turn the flows you approve into a safe MCP server.**<br/>
 Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion and Oracle PL/SQL.
 Offline, no API key, nothing executed or uploaded.

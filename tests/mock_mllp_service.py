@@ -3,6 +3,7 @@
 It reads one framed message per connection, hands the text to a responder, and
 writes back whatever bytes the responder returns (framed or not, so tests can
 send malformed replies). Returning None closes the connection without a reply.
+Bytes that don't start an MLLP frame, such as a TLS greeting, are never a message.
 With an ``ssl_context`` it speaks TLS, with ``hold_open`` it keeps the
 connection open after the reply until that event is set, and with ``drip`` it
 sends the reply one byte at a time, that many seconds apart.
@@ -74,7 +75,7 @@ class FakeMllpEndpoint:
 
             def handle(self) -> None:
                 data = b""
-                while END not in data:
+                while not (data.startswith(START) and END in data):
                     chunk = self.request.recv(4096)
                     if not chunk:
                         return

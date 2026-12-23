@@ -480,6 +480,16 @@ def test_tls_against_a_plaintext_endpoint_fails_cleanly():
     assert endpoint.requests == []
 
 
+def test_fake_endpoint_ignores_end_bytes_outside_an_mllp_frame():
+    # A TLS greeting is mostly random, so it sometimes contains the end bytes.
+    with FakeMllpEndpoint(_answering()) as endpoint:
+        with socket.create_connection((endpoint.host, endpoint.port), timeout=0.3) as sock:
+            sock.sendall(b"\x16\x03\x01\x1c\x0d\xff")
+            with pytest.raises(TimeoutError):
+                sock.recv(1)
+    assert endpoint.requests == []
+
+
 def test_missing_hl7_package_is_a_clear_error_but_listing_still_works(monkeypatch):
     monkeypatch.setitem(sys.modules, "hl7", None)
     adapter = Hl7Adapter("hl7", _settings())

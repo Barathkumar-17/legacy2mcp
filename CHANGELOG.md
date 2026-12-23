@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
 ### Added
 - **Read-only HL7 v2 (MLLP) adapter**: `type: hl7` gives each allowlisted QBP or QRY
   query under `queries:` a `query_<name>` tool that sends one query message to the
@@ -82,6 +84,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   capped by `max_response_bytes`, retries are off, and backend error details are
   never returned or logged. Streaming RPCs, mutual TLS and `init --grpc-target`
   are not included. Install with `pip install "legacy2mcp[grpc]"`.
+
+- **ColdFusion (CFML) analyzer** (#73): `legacy2mcp analyze` reads `.cfm` and
+  `.cfc` files offline with a built-in tag and script scanner, so there is no
+  parser to install. Every `.cfm` page is a route at its own path, CFC methods
+  with `access="remote"` and ColdBox / FW/1 controller actions are entry
+  points, and `<cfquery>`/`queryExecute()`, `<cfstoredproc>`, `<cfhttp>`,
+  `<cfmail>`, `<cffile>` and `file*()` calls are side effects. A login check in
+  `Application.cfc` `onRequestStart`/`onRequest` covers the pages under it.
+- **redis-py writes as side effects** (#305): `set`, `setnx`, `hset`, `hmset`,
+  `lpush` and `rpush` on a redis client are `db` writes and `publish` is a
+  `queue` write, so a route that only writes to Redis is no longer read-only.
+  Only calls on a client whose type is visible in the same file are tagged.
+- **Elasticsearch / OpenSearch operations as side effects** (#308): `index`,
+  `create`, `update`, `delete`, `delete_by_query` and `bulk` are `db` writes
+  and `search`, `get`, `mget`, `count`, `exists` and `scroll` are `db` reads,
+  with the index name as the detail. Only calls on a client whose type is
+  visible in the same file are tagged.
 
 ### Fixed
 - **`analyze` names click and typer commands with their group** (#184):

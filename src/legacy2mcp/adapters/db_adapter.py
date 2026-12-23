@@ -157,6 +157,14 @@ class DbAdapter(BaseAdapter):
                     f"Table '{table.name}' on adapter '{self.adapter_id}': filterable column "
                     f"'{filt}' was not found in the live schema."
                 )
+            if filt == "limit":
+                # select_<table> already takes a `limit` argument, the row
+                # cap, so a filter of that name would never be applied.
+                raise AdapterError(
+                    f"Table '{table.name}' on adapter '{self.adapter_id}': column 'limit' can't be in "
+                    f"filterable_columns, because select_{table.name} uses 'limit' for the number of rows. "
+                    f"Use a named query under queries: to filter on it."
+                )
             properties[filt] = sql_type_to_jsonschema(by_name[filt].sql_type)
         properties["limit"] = {"type": "integer", "minimum": 1, "maximum": table.max_rows}
 

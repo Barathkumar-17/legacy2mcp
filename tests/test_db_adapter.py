@@ -134,6 +134,41 @@ def test_unknown_configured_column_raises(db_path):
     adapter.close()
 
 
+def _add_accounts_table(db_path):
+    """A table with a column that shares its name with the row-limit argument."""
+    conn = sqlite3.connect(db_path)
+    conn.execute('CREATE TABLE accounts (name TEXT NOT NULL, "limit" INTEGER NOT NULL)')
+    conn.executemany("INSERT INTO accounts VALUES (?, ?)", [("a", 500), ("b", 2), ("c", 900)])
+    conn.commit()
+    conn.close()
+
+
+def test_filterable_column_named_limit_is_refused(db_path):
+    _add_accounts_table(db_path)
+    table = DbTableSettings.model_validate({"name": "accounts", "filterable_columns": ["name", "limit"]})
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+
+    with pytest.raises(AdapterError, match="'accounts' on adapter 'db': column 'limit' can't be in filterable_columns"):
+        adapter.discover_tools()
+    adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_column_named_limit_can_still_be_read_and_inserted(db_path):
+    _add_accounts_table(db_path)
+    table = DbTableSettings.model_validate(
+        {"name": "accounts", "operations": ["select", "insert"], "filterable_columns": ["name"]}
+    )
+    settings = _settings(db_path, tables=[table], allow_write_operations=True)
+    adapter = DbAdapter("db", settings, dialect=SqliteTestDialect())
+    adapter.discover_tools()
+
+    await adapter.invoke("db_insert_accounts", {"name": "d", "limit": 7})
+    assert await adapter.invoke("db_select_accounts", {"name": "d", "limit": 1}) == [{"name": "d", "limit": 7}]
+    assert len(await adapter.invoke("db_select_accounts", {"limit": 2})) == 2
+    adapter.close()
+
+
 def test_insert_not_exposed_without_allow_write_operations(db_path):
     table = DbTableSettings.model_validate({"name": "orders", "operations": ["select", "insert"]})
     settings = _settings(db_path, tables=[table], allow_write_operations=False)

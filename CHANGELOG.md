@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A filterable column named `limit` is refused at startup** (#311): `limit` is
+  also the row-limit argument of `select_<table>`, so the filter was ignored and
+  the tool returned unfiltered rows. Listing it in a table's `filterable_columns`
+  now raises an `AdapterError` naming the table. The column can still be read and
+  inserted, and a named query can filter on it.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

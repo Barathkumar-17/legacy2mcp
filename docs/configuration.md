@@ -1507,7 +1507,7 @@ Rhapsody, Cloverleaf or any other). See
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |
 | `adapters[].config.tables[].operations` | `[select]` | `select` and/or `insert` |
 | `adapters[].config.tables[].columns` | all introspected | column allowlist |
-| `adapters[].config.tables[].filterable_columns` | `[]` | columns usable as equality filters on `select_<table>` |
+| `adapters[].config.tables[].filterable_columns` | `[]` | columns usable as equality filters on `select_<table>`; a column named `limit` is refused, since `limit` is the row-limit argument (filter on it with a named query) |
 | `adapters[].config.tables[].max_rows` | `200` | row cap, written into the query where the dialect supports it and enforced again after it runs |
 | `adapters[].config.queries[].name` / `.sql` / `.params` | — | a named query; `sql` uses `:param_name` placeholders |
 | `adapters[].config.queries[].write` | `false` | gates this query behind `allow_write_operations` |
